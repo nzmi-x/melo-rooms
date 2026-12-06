@@ -30,7 +30,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class MemoryKv(val map: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {
+internal class MemoryKv(val map: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {
     override fun get(key: String) = map[key]
     override fun put(key: String, value: String) { map[key] = value }
 }

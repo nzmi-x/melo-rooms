@@ -23,9 +23,13 @@ data class FriendsUiState(
     val friends: List<Friend> = emptyList(),
     val loaded: Boolean = false,
     val error: Boolean = false,
+    /** What went wrong, in the server's terms (status and reason, or the network problem). */
+    val errorDetail: String? = null,
     val inviteCode: String? = null,
     val inviteFailed: Boolean = false,
+    val inviteError: String? = null,
     val addFailed: Boolean = false,
+    val addError: String? = null,
 )
 
 /** The friends list and its actions, over any [FriendsApi]. Nothing here throws. */
@@ -35,37 +39,40 @@ class FriendsRepository(private val api: FriendsApi) {
 
     suspend fun refresh() {
         api.friends()
-            .onSuccess { list -> _state.update { it.copy(friends = list, loaded = true, error = false) } }
-            .onFailure { _state.update { it.copy(loaded = true, error = true) } }
+            .onSuccess { list -> _state.update { it.copy(friends = list, loaded = true, error = false, errorDetail = null) } }
+            .onFailure { e -> _state.update { it.copy(loaded = true, error = true, errorDetail = FriendsErrors.describe(e)) } }
     }
 
     /** Shows the new policy at once and puts it back if the server refuses. */
     suspend fun setPolicy(friendId: String, policy: FriendPolicy) {
         val before = _state.value.friends
         _state.update { s -> s.copy(friends = s.friends.map { if (it.userId == friendId) it.copy(policy = policy.wire) else it }) }
-        if (api.setPolicy(friendId, policy).isFailure) _state.update { it.copy(friends = before, error = true) }
+        api.setPolicy(friendId, policy).onFailure { e ->
+            _state.update { it.copy(friends = before, error = true, errorDetail = FriendsErrors.describe(e)) }
+        }
     }
 
     suspend fun remove(friendId: String) {
-        if (api.remove(friendId).isSuccess) _state.update { s -> s.copy(friends = s.friends.filterNot { it.userId == friendId }) }
-        else _state.update { it.copy(error = true) }
+        api.remove(friendId)
+            .onSuccess { _state.update { s -> s.copy(friends = s.friends.filterNot { it.userId == friendId }) } }
+            .onFailure { e -> _state.update { it.copy(error = true, errorDetail = FriendsErrors.describe(e)) } }
     }
 
     suspend fun createInvite() {
         api.invite()
-            .onSuccess { r -> _state.update { it.copy(inviteCode = r.code, inviteFailed = false) } }
-            .onFailure { _state.update { it.copy(inviteFailed = true) } }
+            .onSuccess { r -> _state.update { it.copy(inviteCode = r.code, inviteFailed = false, inviteError = null) } }
+            .onFailure { e -> _state.update { it.copy(inviteFailed = true, inviteError = FriendsErrors.describe(e)) } }
     }
 
     /** True when the code was accepted. */
     suspend fun accept(code: String): Boolean {
-        val ok = api.accept(code).isSuccess
-        _state.update { it.copy(addFailed = !ok) }
-        if (ok) refresh()
-        return ok
+        val result = api.accept(code)
+        _state.update { it.copy(addFailed = result.isFailure, addError = result.exceptionOrNull()?.let(FriendsErrors::describe)) }
+        if (result.isSuccess) refresh()
+        return result.isSuccess
     }
 
-    fun clearInvite() = _state.update { it.copy(inviteCode = null, inviteFailed = false, addFailed = false) }
+    fun clearInvite() = _state.update { it.copy(inviteCode = null, inviteFailed = false, inviteError = null, addFailed = false, addError = null) }
 }
 
 sealed interface JoinState {

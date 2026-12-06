@@ -79,7 +79,7 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
     LaunchedEffect(join) {
         when (val s = join) {
             is JoinState.Admitted -> {
-                RoomSessionHost.join(context, s.roomCode, RoomPrefs.get(context).displayName)
+                RoomSessionHost.join(context, s.roomCode)
                 wired.join.dismiss()
                 navController.navigateSafely(Screen.SettingsCategory.createRoute("rooms"))
             }

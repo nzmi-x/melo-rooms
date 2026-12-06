@@ -36,18 +36,19 @@ object RoomSessionHost {
     private var player: MediaControllerRoomPlayer? = null
     private var mirror: Job? = null
 
-    fun join(context: Context, code: String, name: String) {
+    /** Joins [code] under the listener's account or saved name; does nothing until a name exists (the screen asks for one). */
+    fun join(context: Context, code: String) {
         val room = code.trim().uppercase()
+        val app = context.applicationContext
+        val name = RoomIdentity.current(app) ?: return
         if (room.isEmpty()) return
         leave()
-        val app = context.applicationContext
         val prefs = RoomPrefs.get(app)
         prefs.lastRoom = room
-        if (name.isNotBlank()) prefs.displayName = name.trim()
         val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
         player = roomPlayer
         val client = RoomClient(
-            scope, RoomEndpoint.wsBase(), room, prefs.displayName, prefs.clientId,
+            scope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
             userId = `in`.melo.data.friends.FriendsStore.get(app).identity?.userId,
         )
         val created = RoomController(
@@ -61,8 +62,8 @@ object RoomSessionHost {
     }
 
     /** Creates a room on the server and joins it. */
-    suspend fun create(context: Context, name: String): Result<String> =
-        RoomEndpoint.create().onSuccess { join(context, it, name) }
+    suspend fun create(context: Context): Result<String> =
+        RoomEndpoint.create().onSuccess { join(context, it) }
 
     fun leave() {
         controller?.leave()

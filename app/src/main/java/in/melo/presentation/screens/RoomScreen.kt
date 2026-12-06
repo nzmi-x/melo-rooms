@@ -97,11 +97,11 @@ fun RoomScreen(model: MeloModel, navController: NavHostController) {
                             placeholder = { Text(stringResource(R.string.rooms_code_hint)) },
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         )
-                        MeloButton(stringResource(R.string.rooms_join), { RoomSessionHost.join(context, code, name) },
+                        MeloButton(stringResource(R.string.rooms_join), { RoomSessionHost.join(context, code) },
                             Modifier.fillMaxWidth(), enabled = code.isNotBlank())
                         MeloButton(stringResource(R.string.rooms_create), {
                             createFailed = false
-                            scope.launch { RoomSessionHost.create(context, name).onFailure { createFailed = true } }
+                            scope.launch { RoomSessionHost.create(context).onFailure { createFailed = true } }
                         }, Modifier.fillMaxWidth(), style = MeloButtonStyle.Tonal)
                         if (createFailed) Text(stringResource(R.string.rooms_create_failed), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)

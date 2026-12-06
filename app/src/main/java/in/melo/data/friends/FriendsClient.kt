@@ -43,7 +43,8 @@ class KtorFriendsTransport(private val http: HttpClient = HttpClient(OkHttp)) : 
     }
 }
 
-class FriendsException(val code: Int, message: String) : Exception(message)
+/** [code] is the HTTP status, or 0 when the failure was not an HTTP answer; [reason] is the server's own words, if any. */
+class FriendsException(val code: Int, message: String, val reason: String? = null) : Exception(message)
 
 sealed interface KnockOutcome {
     data class Admitted(val token: String?) : KnockOutcome
@@ -86,9 +87,9 @@ class FriendsClient(
 
     private suspend fun identity(): Identity = store.identity ?: registering.withLock {
         store.identity ?: run {
-            val name = displayName().ifBlank { "Melo" }
+            val name = displayName().trim().ifEmpty { throw FriendsException(0, "a display name is needed first") }
             val reply = transport.send("POST", url("/identity"), emptyMap(), json.encodeToString(IdentityRequest.serializer(), IdentityRequest(name)))
-            if (reply.code !in 200..299) throw FriendsException(reply.code, "identity: HTTP ${reply.code}")
+            if (reply.code !in 200..299) throw FriendsException(reply.code, "identity: HTTP ${reply.code}", FriendsErrors.reasonOf(reply.body))
             val made = json.decodeFromString(IdentityResponse.serializer(), reply.body)
             Identity(made.userId, made.deviceToken, made.name.ifBlank { name }).also(store::save)
         }
@@ -97,7 +98,7 @@ class FriendsClient(
     private suspend fun <T> call(method: String, path: String, body: String?, parse: (String) -> T): Result<T> = try {
         val id = identity()
         val reply = transport.send(method, url(path), mapOf("X-Device-Token" to id.deviceToken), body)
-        if (reply.code !in 200..299) throw FriendsException(reply.code, "HTTP ${reply.code}")
+        if (reply.code !in 200..299) throw FriendsException(reply.code, "HTTP ${reply.code}", FriendsErrors.reasonOf(reply.body))
         Result.success(parse(reply.body))
     } catch (e: CancellationException) {
         throw e

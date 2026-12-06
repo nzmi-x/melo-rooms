@@ -19,8 +19,9 @@ class RoomPrefs(context: Context) {
     val clientId: String
         get() = prefs.getString("clientId", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("clientId", it).apply() }
 
+    /** The name the listener typed in, or empty. Never the device's name. */
     var displayName: String
-        get() = prefs.getString("name", null).orEmpty().ifBlank { android.os.Build.MODEL ?: "Melo" }
+        get() = prefs.getString("name", null).orEmpty().trim()
         set(value) { prefs.edit().putString("name", value).apply() }
 
     var lastRoom: String

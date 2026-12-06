@@ -10,6 +10,7 @@ package `in`.melo.data.friends
 
 import android.content.Context
 import `in`.melo.data.rooms.KnockResultMessage
+import `in`.melo.data.rooms.RoomIdentity
 import `in`.melo.data.rooms.RoomClient
 import `in`.melo.data.rooms.RoomEndpoint
 import `in`.melo.data.rooms.RoomPrefs
@@ -34,11 +35,11 @@ object FriendsHost {
     fun get(context: Context): Wired = wired ?: run {
         val app = context.applicationContext
         val prefs = RoomPrefs.get(app)
-        val api = FriendsClient(FriendsStore.get(app), displayName = { prefs.displayName })
+        val api = FriendsClient(FriendsStore.get(app), displayName = { RoomIdentity.current(app).orEmpty() })
         Wired(
             api, FriendsRepository(api),
             JoinFlow(scope, api, awaitResult = { code ->
-                api.userId().getOrNull()?.let { awaitKnockResult(it, prefs.displayName, code, prefs.clientId) }
+                api.userId().getOrNull()?.let { awaitKnockResult(it, RoomIdentity.current(app).orEmpty(), code, prefs.clientId) }
             }),
         ).also { wired = it }
     }
