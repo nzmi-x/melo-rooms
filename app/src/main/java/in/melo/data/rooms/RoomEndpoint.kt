@@ -20,7 +20,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** Where the session service lives. Placeholder: naz sets the real host before shipping. */
 object RoomEndpoint {
-    const val HTTP_BASE = "https://origin.invalid"
+    const val HTTP_BASE = "https://listen.tinymong.dev"
 
     /** The websocket base for an HTTP base (`https` becomes `wss`). */
     fun wsBase(httpBase: String = HTTP_BASE): String = when {

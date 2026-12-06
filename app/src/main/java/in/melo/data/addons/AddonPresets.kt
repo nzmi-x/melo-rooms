@@ -23,7 +23,7 @@ object AddonPresets {
      * Placeholder. naz sets the real origin host here before shipping; nothing
      * resolves until then, and the fallbacks below take over.
      */
-    const val ORIGIN_URL = "https://origin.invalid/addon/dev"
+    const val ORIGIN_URL = "https://origin.tinymong.dev/addon/86f1cd32575ee926981687019f71793a041cb12f8c5c784f"
 
     data class Preset(val id: String, val name: String, val baseUrl: String, val note: String)
 
