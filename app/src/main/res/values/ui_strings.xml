@@ -653,6 +653,9 @@
     <string name="bot_stop">Stop bot</string>
     <string name="bot_err_not_host">Only the host can control the bot.</string>
     <string name="bot_err_no_bot">This room has no bot.</string>
+    <string name="rooms_clock_offset">Clock offset: %d ms</string>
+    <string name="bot_in_room">Bot is in room %s</string>
+    <string name="bot_move_here">Move here</string>
     <string name="bot_channel_line">%1$s · %2$d in the channel</string>
     <string name="bot_channels_hidden">%d channels hidden: the bot can\'t join them</string>
     <string name="bot_channel_pick">Voice channel</string>

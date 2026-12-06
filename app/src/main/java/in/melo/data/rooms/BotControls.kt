@@ -81,28 +81,39 @@ data class BotCardModel(
     val selectedChannelId: String? = null,
     /** The header's refresh action: host only. */
     val refreshVisible: Boolean = false,
+    /** The room code the bot is in when that is not this room ("Bot is in room X"); null otherwise. */
+    val elsewhereRoom: String? = null,
+    /** The Start button is shown as "Move here" because the bot is in another room. */
+    val moveHere: Boolean = false,
+    /** Host only, and only while the bot is not already here; the Start/Stop button is [toggle]. */
+    val startEnabled: Boolean = false,
 ) {
     enum class Toggle { Start, Stop }
 
     data class CurrentChannel(val name: String, val members: Int?)
 
     companion object {
-        fun of(bot: BotState?, isHost: Boolean, selectedChannelId: String? = null): BotCardModel {
+        fun of(bot: BotState?, isHost: Boolean, selectedChannelId: String? = null, currentRoom: String? = null): BotCardModel {
             if (bot == null) {
                 // No bot: only the host can do something about it (start one).
-                return BotCardModel(false, false, false, 100, false, controlsVisible = false, toggle = if (isHost) Toggle.Start else null)
+                return BotCardModel(false, false, false, 100, false, controlsVisible = false, toggle = if (isHost) Toggle.Start else null, startEnabled = isHost)
             }
             val joinable = bot.channels.filter { it.joinable }
+            val elsewhere = bot.room?.takeIf { it.isNotBlank() && currentRoom != null && !it.equals(currentRoom, ignoreCase = true) }
+            val here = elsewhere == null
             val current = (bot.channelName ?: bot.channels.firstOrNull { it.id == bot.channelId }?.name)
                 ?.takeIf { it.isNotBlank() && (bot.connected || bot.channelId != null) }
                 ?.let { name -> CurrentChannel(name, bot.channels.firstOrNull { it.id == bot.channelId }?.members) }
             return BotCardModel(
                 present = true, connected = bot.connected, following = bot.following,
                 volume = bot.volume.coerceIn(0, 100), muted = bot.muted,
-                controlsVisible = isHost,
-                toggle = if (!isHost) null else if (bot.connected) Toggle.Stop else Toggle.Start,
-                currentChannel = current,
-                pickerVisible = isHost && !bot.connected && bot.channels.isNotEmpty(),
+                controlsVisible = isHost && here,
+                toggle = if (!isHost) null else if (bot.connected && here) Toggle.Stop else Toggle.Start,
+                currentChannel = if (here) current else null,
+                elsewhereRoom = elsewhere,
+                moveHere = isHost && !here,
+                startEnabled = isHost && !(bot.connected && here),
+                pickerVisible = isHost && !(bot.connected && here) && bot.channels.isNotEmpty(),
                 channels = joinable,
                 hiddenChannels = bot.channels.size - joinable.size,
                 selectedChannelId = selectedChannelId?.takeIf { id -> joinable.any { it.id == id } },

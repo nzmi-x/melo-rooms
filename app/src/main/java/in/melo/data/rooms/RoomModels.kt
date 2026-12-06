@@ -61,6 +61,8 @@ data class BotState(
     /** The voice channel the bot is in, if any. */
     val channelId: String? = null,
     val channelName: String? = null,
+    /** The room the bot is attached to; when it is not this one, `connected` is false. */
+    val room: String? = null,
     /** Channels the bot has listed (see `bot.refresh`). */
     val channels: List<BotChannel> = emptyList(),
 )

@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.melo.R
 import `in`.melo.data.rooms.BotCardModel
+import `in`.melo.data.rooms.ClockLine
+import `in`.melo.data.rooms.clockLine
 import `in`.melo.data.rooms.BotState
 import `in`.melo.data.rooms.Pause
 import `in`.melo.data.rooms.Play
@@ -135,7 +137,11 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
             onClick = {},
         )
         SettingsItem(
-            title = ui.driftMs?.let { stringResource(R.string.rooms_drift, it) } ?: stringResource(R.string.rooms_measuring),
+            title = when (val line = ui.clockLine) {
+                is ClockLine.Drift -> stringResource(R.string.rooms_drift, line.ms)
+                is ClockLine.Offset -> stringResource(R.string.rooms_clock_offset, line.ms.toInt())
+                ClockLine.Measuring -> stringResource(R.string.rooms_measuring)
+            },
             subtitle = if (ui.aligned) stringResource(R.string.rooms_aligned) else "",
             leadingIcon = { Icon(MeloIcons.Refresh, null, tint = MaterialTheme.colorScheme.secondary) },
             onClick = {},
@@ -172,7 +178,7 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
     }
 
     val selectedChannel by RoomSessionHost.selectedChannel.collectAsStateWithLifecycle()
-    BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel)
+    BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel, ui.roomCode)
 
     SettingsSection(title = stringResource(R.string.rooms_nudge_title)) {
         SliderSettingsItem(
@@ -215,8 +221,8 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
  * mute, Start/Stop). With no bot it says so and, for the host, offers to start one.
  */
 @Composable
-fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, selectedChannel: String? = null) {
-    val model = BotCardModel.of(bot, isHost, selectedChannel)
+fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, selectedChannel: String? = null, currentRoom: String? = null) {
+    val model = BotCardModel.of(bot, isHost, selectedChannel, currentRoom)
     val context = LocalContext.current
     SettingsSection(title = stringResource(R.string.bot_title)) {
         MeloCard(modifier = Modifier.fillMaxWidth()) {
@@ -265,7 +271,9 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Text(stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
+                    Text(
+                        if (model.elsewhereRoom != null) stringResource(R.string.bot_in_room, model.elsewhereRoom)
+                        else stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (model.controlsVisible) {
                         var dragging by remember { mutableStateOf<Float?>(null) }
@@ -289,7 +297,8 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                     }
                 }
                 when (model.toggle) {
-                    BotCardModel.Toggle.Start -> MeloButton(stringResource(R.string.bot_start), { RoomSessionHost.botStart() }, Modifier.fillMaxWidth(), size = MeloButtonSize.Medium)
+                    BotCardModel.Toggle.Start -> MeloButton(stringResource(if (model.moveHere) R.string.bot_move_here else R.string.bot_start),
+                        { RoomSessionHost.botStart() }, Modifier.fillMaxWidth(), enabled = model.startEnabled, size = MeloButtonSize.Medium)
                     BotCardModel.Toggle.Stop -> MeloButton(stringResource(R.string.bot_stop), { RoomSessionHost.botStop() }, Modifier.fillMaxWidth(),
                         size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
                     null -> Unit

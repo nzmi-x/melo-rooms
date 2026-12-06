@@ -651,6 +651,9 @@
     <string name="bot_stop">Bot stoppen</string>
     <string name="bot_err_not_host">Nur der Host kann den Bot steuern.</string>
     <string name="bot_err_no_bot">Dieser Raum hat keinen Bot.</string>
+    <string name="rooms_clock_offset">Uhrversatz: %d ms</string>
+    <string name="bot_in_room">Der Bot ist in Raum %s</string>
+    <string name="bot_move_here">Hierher holen</string>
     <string name="bot_channel_line">%1$s · %2$d im Kanal</string>
     <string name="bot_channels_hidden">%d Kanäle ausgeblendet: Der Bot kann ihnen nicht beitreten</string>
     <string name="bot_channel_pick">Sprachkanal</string>

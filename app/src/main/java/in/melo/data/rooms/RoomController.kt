@@ -43,6 +43,8 @@ data class RoomUiState(
     val nowPlaying: TrackRef? = null,
     val playing: Boolean = false,
     val driftMs: Long? = null,
+    /** Server clock minus this phone's, once known: seeded by the first state, refined by pongs. */
+    val clockOffsetMs: Long? = null,
     val aligned: Boolean = false,
     val nudgeMs: Long = 0,
     /** The room's name: its own, else the host's, else its code. */
@@ -60,6 +62,20 @@ data class RoomUiState(
     val banner: RoomBanner = RoomBanner.None,
     val errorMessage: String? = null,
 )
+
+/** What the sync line shows: measuring only until the first state, then drift (a track playing) or the offset. */
+sealed interface ClockLine {
+    data object Measuring : ClockLine
+    data class Drift(val ms: Long) : ClockLine
+    data class Offset(val ms: Long) : ClockLine
+}
+
+val RoomUiState.clockLine: ClockLine
+    get() = when {
+        driftMs != null -> ClockLine.Drift(driftMs)
+        clockOffsetMs != null -> ClockLine.Offset(clockOffsetMs)
+        else -> ClockLine.Measuring
+    }
 
 /**
  * Glue between a [RoomClient] and the local player: every [TICK_MS] it compares the
@@ -93,6 +109,8 @@ class RoomController(
         knockListener = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             client.events.collect { event ->
                 if (event is KnockMessage) knocks.add(event.from.userId, event.from.name, clock())
+                // The first state seeds the clock: show it now rather than at the next tick.
+                if (event is StateMessage && _ui.value.clockOffsetMs == null && client.clockOffset.offsetMs != null) runCatching { tick(clock()) }
             }
         }
         client.start()
@@ -178,6 +196,7 @@ class RoomController(
             nowPlaying = track,
             playing = room.playing,
             driftMs = drift,
+            clockOffsetMs = client.clockOffset.offsetMs,
             aligned = aligned,
             nudgeMs = nudgeMs,
             title = room.roomName?.takeIf(String::isNotBlank) ?: room.members.firstOrNull { it.id == host }?.name ?: client.room,

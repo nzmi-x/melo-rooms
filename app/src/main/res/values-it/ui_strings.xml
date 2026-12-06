@@ -654,6 +654,9 @@
     <string name="bot_stop">Ferma bot</string>
     <string name="bot_err_not_host">Solo l\'host può controllare il bot.</string>
     <string name="bot_err_no_bot">Questa stanza non ha un bot.</string>
+    <string name="rooms_clock_offset">Scarto dell\'orologio: %d ms</string>
+    <string name="bot_in_room">Il bot è nella stanza %s</string>
+    <string name="bot_move_here">Sposta qui</string>
     <string name="bot_channel_line">%1$s · %2$d nel canale</string>
     <string name="bot_channels_hidden">%d canali nascosti: il bot non può entrarci</string>
     <string name="bot_channel_pick">Canale vocale</string>
