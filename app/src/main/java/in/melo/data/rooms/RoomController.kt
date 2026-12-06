@@ -187,7 +187,7 @@ class RoomController(
             bot = room.bot,
             banner = when {
                 room.connected && room.lastError != null -> RoomBanner.ServerError
-                room.connected -> RoomBanner.None
+                room.connected -> RoomBanner.None // an open socket is never "Connecting", even before the first state
                 room.hostId == null && room.you == null -> RoomBanner.Connecting
                 else -> RoomBanner.Reconnecting
             },

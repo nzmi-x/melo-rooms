@@ -35,6 +35,12 @@ object RoomSessionHost {
     private val _ui = MutableStateFlow(RoomUiState())
     val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
 
+    /**
+     * The sockets live here: application lifetime, off the main thread, tied to no screen or
+     * ViewModel. Only [leave] ends them (by stopping the client, which closes its socket).
+     */
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _botFailures = MutableSharedFlow<BotFailure>(extraBufferCapacity = 8)
     /** Refusals of bot commands, for a snackbar. */
     val botFailures: SharedFlow<BotFailure> = _botFailures.asSharedFlow()
@@ -59,7 +65,7 @@ object RoomSessionHost {
         val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
         player = roomPlayer
         val client = RoomClient(
-            scope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
+            ioScope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
             userId = `in`.melo.data.friends.FriendsStore.get(app).identity?.userId,
         )
         val created = RoomPlaybackEngine(

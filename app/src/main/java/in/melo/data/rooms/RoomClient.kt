@@ -72,6 +72,8 @@ class RoomClient(
     private val clock: () -> Long = System::currentTimeMillis,
     /** The friends identity, sent as `user=` so the server can apply join policy. */
     private val userId: String? = null,
+    /** Where refused frames and dropped sockets are reported; the default is the Android log. */
+    private val log: (String) -> Unit = { runCatching { android.util.Log.w("RoomClient", it) } },
 ) {
     private val _state = MutableStateFlow(RoomState())
     val state: StateFlow<RoomState> = _state.asStateFlow()
@@ -105,13 +107,22 @@ class RoomClient(
                         attempt = 0
                         session = s
                         _state.update { it.copy(connected = true) }
+                        // Everything below happens because the socket opened, in this client's own scope.
                         s.send(RoomJson.encode(Hello(name)))
                         ping(s)
-                        s.receive { text -> handle(text, s) }
+                        val keepAlive = launch {
+                            while (isActive) { delay(PING_INTERVAL_MS); ping(s) }
+                        }
+                        try {
+                            s.receive { text -> handle(text, s) }
+                        } finally {
+                            keepAlive.cancel()
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    log("socket ended: ${e.javaClass.simpleName}: ${e.message}")
                     // Retried below; the UI sees connected = false.
                 } finally {
                     session = null
@@ -140,14 +151,22 @@ class RoomClient(
     }
 
     private suspend fun handle(text: String, s: RoomSession) {
-        val message = RoomJson.decode(text) ?: return
+        val message = RoomJson.decodeResult(text).getOrElse {
+            // Never ends the reading loop: this frame is skipped and the next one is read.
+            log("unreadable frame (${it.javaClass.simpleName}: ${it.message?.take(160)}): ${text.take(200)}")
+            return
+        }
         when (val m = message) {
-            is StateMessage -> _state.update {
+            is StateMessage -> {
+                // A first clock estimate before any pong; pongs replace it.
+                if (m.serverTime > 0) clockOffset.seed(m.serverTime, clock())
+                _state.update {
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
                     at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
                     roomName = m.name ?: it.roomName, bot = m.bot,
                 )
+                }
             }
             is TrackMessage -> _state.update {
                 val queue = if (m.index in it.queue.indices) it.queue.toMutableList().also { q -> q[m.index] = m.track } else it.queue
@@ -170,6 +189,9 @@ class RoomClient(
     }
 
     companion object {
+        /** The cadence of the keep-alive ping that also keeps refining the clock. */
+        const val PING_INTERVAL_MS = 5_000L
+
         fun newClientId(): String = UUID.randomUUID().toString()
 
         /** 1 s, 2 s, 4 s ... capped at 30 s. */

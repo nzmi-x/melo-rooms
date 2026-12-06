@@ -9,6 +9,15 @@
 package `in`.melo.data.rooms
 
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,12 +43,20 @@ data class TrackRef(
 @Serializable
 data class Member(val id: String = "", val name: String = "")
 
+/** A percentage read whether the server writes `40` or `40.0`, and never a reason to drop the whole frame. */
+object LenientPercent : KSerializer<Int> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LenientPercent", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+    override fun deserialize(decoder: Decoder): Int =
+        ((decoder as? JsonDecoder)?.decodeJsonElement() as? JsonPrimitive)?.doubleOrNull?.toInt() ?: 100
+}
+
 /** The Discord bot's state in a room; absent from the snapshot (null in [StateMessage]) when the room has none. */
 @Serializable
 data class BotState(
     val connected: Boolean = false,
     val following: Boolean = false,
-    val volume: Int = 100,
+    @Serializable(with = LenientPercent::class) val volume: Int = 100,
     val muted: Boolean = false,
 )
 
@@ -149,6 +166,8 @@ data class BotMute(val muted: Boolean) : ClientMessage
 object RoomJson {
     val json = Json {
         ignoreUnknownKeys = true
+        // A null or unknown value for a field that has a default (a bot member without a name, say) must not drop the frame.
+        coerceInputValues = true
         explicitNulls = false
         encodeDefaults = false
     }
@@ -156,6 +175,9 @@ object RoomJson {
     fun encode(message: ClientMessage): String = json.encodeToString(ClientMessage.serializer(), message)
 
     /** Null for a frame that is not valid JSON or has a type this client does not know. */
-    fun decode(text: String): ServerMessage? =
-        runCatching { json.decodeFromString(ServerMessage.serializer(), text) }.getOrNull()
+    fun decode(text: String): ServerMessage? = decodeResult(text).getOrNull()
+
+    /** Like [decode], keeping why a frame was refused so it can be logged. */
+    fun decodeResult(text: String): Result<ServerMessage> =
+        runCatching { json.decodeFromString(ServerMessage.serializer(), text) }
 }

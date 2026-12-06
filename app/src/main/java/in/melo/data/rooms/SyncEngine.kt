@@ -45,18 +45,28 @@ class ClockOffset {
     private val samples = ArrayDeque<Sample>()
 
     /** [t0] local send time, [serverTime] from the pong, [t2] local receive time. */
-    fun addSample(t0: Long, serverTime: Long, t2: Long) {
+    @Synchronized fun addSample(t0: Long, serverTime: Long, t2: Long) {
         val rtt = (t2 - t0).coerceAtLeast(0)
         samples.addLast(Sample(rtt, serverTime + rtt / 2 - t2))
         while (samples.size > WINDOW) samples.removeFirst()
     }
 
-    val sampleCount: Int get() = samples.size
+    val sampleCount: Int @Synchronized get() = samples.size
 
-    /** Null until the first sample. */
+    @Volatile private var seed: Long? = null
+
+    /**
+     * A first estimate from a state frame's `serverTime` (no round-trip known, so it is off by the
+     * one-way delay), used only until a real sample exists; a pong then replaces it. Never overwrites samples.
+     */
+    @Synchronized fun seed(serverTime: Long, localNow: Long) {
+        if (samples.isEmpty() && seed == null) seed = serverTime - localNow
+    }
+
+    /** Null until a state frame or the first sample. */
     val offsetMs: Long?
-        get() {
-            if (samples.isEmpty()) return null
+        @Synchronized get() {
+            if (samples.isEmpty()) return seed
             val kept = if (samples.size > 1) {
                 val worst = samples.indices.maxBy { samples[it].rttMs }
                 samples.filterIndexed { i, _ -> i != worst }
