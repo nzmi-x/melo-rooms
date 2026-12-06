@@ -14,7 +14,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +37,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.melo.R
+import `in`.melo.data.rooms.BotCardModel
+import `in`.melo.data.rooms.BotState
 import `in`.melo.data.rooms.Pause
 import `in`.melo.data.rooms.Play
 import `in`.melo.data.rooms.Resume
@@ -162,6 +170,8 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         }
     }
 
+    BotCard(ui.bot, ui.isHost)
+
     SettingsSection(title = stringResource(R.string.rooms_nudge_title)) {
         SliderSettingsItem(
             label = stringResource(R.string.rooms_nudge_title),
@@ -196,4 +206,60 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
     }
 
     MeloButton(stringResource(R.string.rooms_leave), { RoomSessionHost.leave() }, Modifier.fillMaxWidth(), style = MeloButtonStyle.Outlined)
+}
+
+/**
+ * The Discord bot's card: its state for everyone, and the host's controls (volume on release,
+ * mute, Start/Stop). With no bot it says so and, for the host, offers to start one.
+ */
+@Composable
+fun BotCard(bot: BotState?, isHost: Boolean) {
+    val model = BotCardModel.of(bot, isHost)
+    val context = LocalContext.current
+    SettingsSection(title = stringResource(R.string.bot_title)) {
+        MeloCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!model.present) {
+                    Text(stringResource(R.string.bot_none), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.bot_none_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(
+                            if (model.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+                        Text(stringResource(if (model.connected) R.string.bot_connected else R.string.bot_disconnected),
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (model.controlsVisible) {
+                        var dragging by remember { mutableStateOf<Float?>(null) }
+                        SliderSettingsItem(
+                            label = stringResource(R.string.bot_volume),
+                            value = dragging ?: model.volume.toFloat(),
+                            valueRange = 0f..100f,
+                            steps = 0,
+                            onValueChange = { dragging = it },
+                            onValueChangeFinished = { dragging?.let { RoomSessionHost.botVolume(it.toInt()) }; dragging = null },
+                            valueText = { "${it.toInt()}%" },
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(stringResource(R.string.bot_mute), style = MaterialTheme.typography.bodyLarge)
+                            Switch(checked = model.muted, onCheckedChange = { RoomSessionHost.botMute(it) })
+                        }
+                    } else {
+                        Text("${stringResource(R.string.bot_volume)}: ${model.volume}%" + if (model.muted) " · ${stringResource(R.string.bot_mute)}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                when (model.toggle) {
+                    BotCardModel.Toggle.Start -> MeloButton(stringResource(R.string.bot_start), { RoomSessionHost.botStart() }, Modifier.fillMaxWidth(), size = MeloButtonSize.Medium)
+                    BotCardModel.Toggle.Stop -> MeloButton(stringResource(R.string.bot_stop), { RoomSessionHost.botStop() }, Modifier.fillMaxWidth(),
+                        size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
+                    null -> Unit
+                }
+            }
+        }
+    }
 }
