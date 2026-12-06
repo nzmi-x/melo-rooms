@@ -31,6 +31,10 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
     var bot: BotState? = null
         set(value) { field = value; broadcastState() }
 
+    /** What the bot would list on `bot.refresh`, and how many refreshes it was asked for. */
+    var botChannels: List<BotChannel> = emptyList()
+    var refreshes = 0
+
     val memberCount: Int get() = members.size
 
     private fun position(): Long = if (playing) positionMs + (now() - at) else positionMs
@@ -91,7 +95,16 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
             Resume -> hostOnly { playing = true; at = now(); broadcast(TimelineMessage(true, positionMs, at)) }
             is Seek -> hostOnly { positionMs = message.positionMs; at = now(); broadcast(TimelineMessage(playing, positionMs, at)) }
             is KnockAnswer -> Unit
-            BotStart -> hostOnly { bot = BotState(connected = true, following = true) }
+            is BotStart -> hostOnly {
+                val wanted = message.channelId
+                val ch = botChannels.firstOrNull { it.id == wanted }
+                if (wanted != null && (ch == null || !ch.joinable)) {
+                    me.out.trySend(encode(ErrorMessage("channel_rejected", "the bot cannot join that channel")))
+                } else {
+                    bot = BotState(connected = true, following = true, channelId = ch?.id, channelName = ch?.name, channels = botChannels)
+                }
+            }
+            BotRefresh -> hostOnly { if (bot == null) noBot(me) else { refreshes++; bot = bot?.copy(channels = botChannels) } }
             BotStop -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(connected = false, following = false) }
             is BotVolume -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(volume = message.percent) }
             is BotMute -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(muted = message.muted) }

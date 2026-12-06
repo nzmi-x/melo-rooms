@@ -72,7 +72,11 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
     androidx.compose.runtime.LaunchedEffect(Unit) {
         `in`.melo.data.rooms.RoomSessionHost.botFailures.collect { failure ->
             val text = failure.serverMessage ?: context.getString(
-                if (failure.kind == `in`.melo.data.rooms.BotFailure.Kind.NoBot) R.string.bot_err_no_bot else R.string.bot_err_not_host,
+                when (failure.kind) {
+                    `in`.melo.data.rooms.BotFailure.Kind.NoBot -> R.string.bot_err_no_bot
+                    `in`.melo.data.rooms.BotFailure.Kind.NotHost -> R.string.bot_err_not_host
+                    `in`.melo.data.rooms.BotFailure.Kind.Rejected -> R.string.bot_err_rejected
+                },
             )
             runCatching { snackbar.showSnackbar(text) }
         }

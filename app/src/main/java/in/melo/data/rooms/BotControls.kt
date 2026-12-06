@@ -36,6 +36,30 @@ class BotVolumeCoalescer(
     companion object { const val WINDOW_MS = 250L }
 }
 
+/** The host's channel pick for the next Start. Only a joinable channel can be picked. */
+class BotChannelSelection {
+    var selectedId: String? = null
+        private set
+
+    /** False (and the pick unchanged) when [id] is not a joinable channel in [channels]. */
+    fun select(id: String, channels: List<BotChannel>): Boolean {
+        if (channels.none { it.id == id && it.joinable }) return false
+        selectedId = id
+        return true
+    }
+
+    /** After a new list arrives: the pick stays while it is still listed and joinable, else it is dropped. */
+    fun reconcile(channels: List<BotChannel>) {
+        val id = selectedId ?: return
+        if (channels.none { it.id == id && it.joinable }) selectedId = null
+    }
+
+    fun clear() { selectedId = null }
+
+    /** What goes in `bot.start`'s `channelId`: the pick, or null to let the bot choose. */
+    fun startChannelId(): String? = selectedId
+}
+
 /** What the bot card shows and lets the viewer do; pure so it can be tested without a screen. */
 data class BotCardModel(
     val present: Boolean,
@@ -47,20 +71,42 @@ data class BotCardModel(
     val controlsVisible: Boolean,
     /** What the Start/Stop button would do; null when it is hidden. */
     val toggle: Toggle?,
+    /** "Oda · 3 in the channel": where the bot is, for everyone. Null when it is in none. */
+    val currentChannel: CurrentChannel? = null,
+    /** Host only, bot not yet in a channel: the channels it can join (joinable ones only). */
+    val pickerVisible: Boolean = false,
+    val channels: List<BotChannel> = emptyList(),
+    /** How many listed channels are left out because the bot cannot join them. */
+    val hiddenChannels: Int = 0,
+    val selectedChannelId: String? = null,
+    /** The header's refresh action: host only. */
+    val refreshVisible: Boolean = false,
 ) {
     enum class Toggle { Start, Stop }
 
+    data class CurrentChannel(val name: String, val members: Int?)
+
     companion object {
-        fun of(bot: BotState?, isHost: Boolean): BotCardModel {
+        fun of(bot: BotState?, isHost: Boolean, selectedChannelId: String? = null): BotCardModel {
             if (bot == null) {
                 // No bot: only the host can do something about it (start one).
                 return BotCardModel(false, false, false, 100, false, controlsVisible = false, toggle = if (isHost) Toggle.Start else null)
             }
+            val joinable = bot.channels.filter { it.joinable }
+            val current = (bot.channelName ?: bot.channels.firstOrNull { it.id == bot.channelId }?.name)
+                ?.takeIf { it.isNotBlank() && (bot.connected || bot.channelId != null) }
+                ?.let { name -> CurrentChannel(name, bot.channels.firstOrNull { it.id == bot.channelId }?.members) }
             return BotCardModel(
                 present = true, connected = bot.connected, following = bot.following,
                 volume = bot.volume.coerceIn(0, 100), muted = bot.muted,
                 controlsVisible = isHost,
                 toggle = if (!isHost) null else if (bot.connected) Toggle.Stop else Toggle.Start,
+                currentChannel = current,
+                pickerVisible = isHost && !bot.connected && bot.channels.isNotEmpty(),
+                channels = joinable,
+                hiddenChannels = bot.channels.size - joinable.size,
+                selectedChannelId = selectedChannelId?.takeIf { id -> joinable.any { it.id == id } },
+                refreshVisible = isHost,
             )
         }
     }

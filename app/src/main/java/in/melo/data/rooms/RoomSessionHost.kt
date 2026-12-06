@@ -74,7 +74,14 @@ object RoomSessionHost {
             onNudgeChanged = { prefs.setNudgeMs(room, it) },
         )
         engine = created
-        mirror = scope.launch { created.ui.collect { _ui.value = it } }
+        selection.clear(); _selected.value = null
+        mirror = scope.launch {
+            created.ui.collect {
+                _ui.value = it
+                // A refreshed list keeps the pick while that channel is still on it.
+                selection.reconcile(it.bot?.channels.orEmpty()); _selected.value = selection.selectedId
+            }
+        }
         botJob = scope.launch { created.botFailures.collect { _botFailures.tryEmit(it) } }
         volume = BotVolumeCoalescer(scope, { created.transport(BotVolume(it)) })
         created.start()
@@ -95,7 +102,16 @@ object RoomSessionHost {
     }
 
     /** Host-only on the server; a guest's attempt comes back through [botFailures]. */
-    fun botStart() { engine?.transport(BotStart) }
+    fun botStart() { engine?.transport(BotStart(selection.startChannelId())) }
+    fun botRefresh() { engine?.botRefresh() }
+
+    /** The channel the host picked for the next Start; kept here so it outlives the card's composition. */
+    private val selection = BotChannelSelection()
+    private val _selected = MutableStateFlow<String?>(null)
+    val selectedChannel: StateFlow<String?> = _selected.asStateFlow()
+    fun selectChannel(id: String) {
+        if (selection.select(id, _ui.value.bot?.channels.orEmpty())) _selected.value = selection.selectedId
+    }
     fun botStop() { engine?.transport(BotStop) }
     fun botMute(muted: Boolean) { engine?.transport(BotMute(muted)) }
     /** Call when the slider is released; rapid releases collapse into the last. */

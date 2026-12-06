@@ -58,6 +58,19 @@ data class BotState(
     val following: Boolean = false,
     @Serializable(with = LenientPercent::class) val volume: Int = 100,
     val muted: Boolean = false,
+    /** The voice channel the bot is in, if any. */
+    val channelId: String? = null,
+    val channelName: String? = null,
+    /** Channels the bot has listed (see `bot.refresh`). */
+    val channels: List<BotChannel> = emptyList(),
+)
+
+@Serializable
+data class BotChannel(
+    val id: String,
+    val name: String = "",
+    val members: Int = 0,
+    val joinable: Boolean = true,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -151,8 +164,13 @@ data object ClaimHost : ClientMessage
 data class KnockAnswer(val to: String, val allow: Boolean, val once: Boolean) : ClientMessage
 
 /** Host-only bot commands; anyone else is answered with `not_host`, a room without a bot with `no_bot`. */
+/** [channelId] picks the voice channel to join; left out, the bot chooses. */
 @Serializable @SerialName("bot.start")
-data object BotStart : ClientMessage
+data class BotStart(val channelId: String? = null) : ClientMessage
+
+/** Asks the bot to list its channels again; the answer is the next `state`. */
+@Serializable @SerialName("bot.refresh")
+data object BotRefresh : ClientMessage
 
 @Serializable @SerialName("bot.stop")
 data object BotStop : ClientMessage

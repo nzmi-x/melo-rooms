@@ -56,6 +56,7 @@ data class RoomUiState(
     val knock: PendingKnock? = null,
     /** The room's Discord bot, null when it has none. */
     val bot: BotState? = null,
+    val botRefreshing: Boolean = false,
     val banner: RoomBanner = RoomBanner.None,
     val errorMessage: String? = null,
 )
@@ -185,6 +186,7 @@ class RoomController(
             skippedTitle = skippedTitle,
             knock = if (room.you != null && room.you == host) knocks.current(localNow) else null,
             bot = room.bot,
+            botRefreshing = room.botRefreshing,
             banner = when {
                 room.connected && room.lastError != null -> RoomBanner.ServerError
                 room.connected -> RoomBanner.None // an open socket is never "Connecting", even before the first state

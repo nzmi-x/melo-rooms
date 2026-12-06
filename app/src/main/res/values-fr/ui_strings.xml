@@ -654,6 +654,11 @@
     <string name="bot_stop">Arrêter le bot</string>
     <string name="bot_err_not_host">Seul l\'hôte peut contrôler le bot.</string>
     <string name="bot_err_no_bot">Ce salon n\'a pas de bot.</string>
+    <string name="bot_channel_line">%1$s · %2$d dans le salon vocal</string>
+    <string name="bot_channels_hidden">%d salons masqués : le bot ne peut pas les rejoindre</string>
+    <string name="bot_channel_pick">Salon vocal</string>
+    <string name="bot_refresh">Actualiser les salons</string>
+    <string name="bot_err_rejected">Le bot n\'a pas pu utiliser ce salon.</string>
     <string name="rooms_members">Membres (%1$d)</string>
     <string name="rooms_host_badge">Hôte</string>
     <string name="rooms_you">Vous</string>

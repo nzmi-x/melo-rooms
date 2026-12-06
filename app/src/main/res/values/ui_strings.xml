@@ -653,6 +653,11 @@
     <string name="bot_stop">Stop bot</string>
     <string name="bot_err_not_host">Only the host can control the bot.</string>
     <string name="bot_err_no_bot">This room has no bot.</string>
+    <string name="bot_channel_line">%1$s · %2$d in the channel</string>
+    <string name="bot_channels_hidden">%d channels hidden: the bot can\'t join them</string>
+    <string name="bot_channel_pick">Voice channel</string>
+    <string name="bot_refresh">Refresh channels</string>
+    <string name="bot_err_rejected">The bot could not use that channel.</string>
     <string name="rooms_members">Members (%1$d)</string>
     <string name="rooms_host_badge">Host</string>
     <string name="rooms_you">You</string>

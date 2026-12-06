@@ -109,6 +109,13 @@ class RoomPlaybackEngine(
         }
     }
 
+    /** Asks the bot to re-list channels: the host's alone, so a guest's call sends nothing. */
+    fun botRefresh(): Boolean {
+        val room = client.state.value
+        if (room.you == null || room.you != room.hostId) return false
+        return client.send(BotRefresh)
+    }
+
     private fun reconcile(event: ServerMessage) {
         val room = client.state.value
         val track = room.queue.getOrNull(room.index)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -170,7 +171,8 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         }
     }
 
-    BotCard(ui.bot, ui.isHost)
+    val selectedChannel by RoomSessionHost.selectedChannel.collectAsStateWithLifecycle()
+    BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel)
 
     SettingsSection(title = stringResource(R.string.rooms_nudge_title)) {
         SliderSettingsItem(
@@ -213,8 +215,8 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
  * mute, Start/Stop). With no bot it says so and, for the host, offers to start one.
  */
 @Composable
-fun BotCard(bot: BotState?, isHost: Boolean) {
-    val model = BotCardModel.of(bot, isHost)
+fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, selectedChannel: String? = null) {
+    val model = BotCardModel.of(bot, isHost, selectedChannel)
     val context = LocalContext.current
     SettingsSection(title = stringResource(R.string.bot_title)) {
         MeloCard(modifier = Modifier.fillMaxWidth()) {
@@ -224,11 +226,44 @@ fun BotCard(bot: BotState?, isHost: Boolean) {
                     Text(stringResource(R.string.bot_none_hint), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(
-                            if (model.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
-                        Text(stringResource(if (model.connected) R.string.bot_connected else R.string.bot_disconnected),
-                            style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(
+                                if (model.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+                            Text(stringResource(if (model.connected) R.string.bot_connected else R.string.bot_disconnected),
+                                style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (model.refreshVisible) {
+                            if (refreshing) {
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            } else {
+                                androidx.compose.material3.IconButton(onClick = { RoomSessionHost.botRefresh() }) {
+                                    Icon(MeloIcons.Refresh, stringResource(R.string.bot_refresh), tint = MaterialTheme.colorScheme.secondary)
+                                }
+                            }
+                        }
+                    }
+                    model.currentChannel?.let { ch ->
+                        Text(
+                            if (ch.members != null) stringResource(R.string.bot_channel_line, ch.name, ch.members) else ch.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (model.pickerVisible) {
+                        Text(stringResource(R.string.bot_channel_pick), style = MaterialTheme.typography.labelLarge)
+                        model.channels.forEach { ch ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { RoomSessionHost.selectChannel(ch.id) },
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(selected = ch.id == model.selectedChannelId, onClick = { RoomSessionHost.selectChannel(ch.id) })
+                                Text(stringResource(R.string.bot_channel_line, ch.name, ch.members), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (model.hiddenChannels > 0) {
+                            Text(stringResource(R.string.bot_channels_hidden, model.hiddenChannels), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     Text(stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

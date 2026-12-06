@@ -32,6 +32,8 @@ data class RoomState(
     val you: String? = null,
     val roomName: String? = null,
     val bot: BotState? = null,
+    /** A `bot.refresh` was sent and no state has come back yet. */
+    val botRefreshing: Boolean = false,
     val lastError: ErrorMessage? = null,
 )
 

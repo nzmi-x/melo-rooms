@@ -37,7 +37,7 @@ class BotTest {
     }
 
     @Test fun botCommandsUseTheWireNames() {
-        assertEquals("""{"type":"bot.start"}""", RoomJson.encode(BotStart))
+        assertEquals("""{"type":"bot.start"}""", RoomJson.encode(BotStart()))
         assertEquals("""{"type":"bot.stop"}""", RoomJson.encode(BotStop))
         assertEquals("""{"type":"bot.volume","percent":35}""", RoomJson.encode(BotVolume(35)))
         assertEquals("""{"type":"bot.mute","muted":false}""", RoomJson.encode(BotMute(false)))
@@ -48,7 +48,7 @@ class BotTest {
         val server = FakeSessionServer({ testScheduler.currentTime })
         val host = client(server, "host"); runCurrent()
         assertNull(host.state.value.bot)
-        host.send(BotStart); runCurrent()
+        host.send(BotStart()); runCurrent()
         assertEquals(BotState(connected = true, following = true), host.state.value.bot)
         server.bot = null; runCurrent()
         assertNull(host.state.value.bot)
@@ -89,7 +89,7 @@ class BotTest {
         val guest = client(server, "guest"); runCurrent()
         val failures = mutableListOf<BotFailure>()
         backgroundScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { guest.botFailures.collect { failures += it } }
-        guest.send(BotStart); runCurrent()
+        guest.send(BotStart()); runCurrent()
         assertEquals(1, failures.size)
         assertEquals(BotFailure.Kind.NotHost, failures[0].kind)
         assertEquals("only the host controls playback", failures[0].serverMessage)

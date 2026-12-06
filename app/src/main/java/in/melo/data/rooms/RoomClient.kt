@@ -141,7 +141,12 @@ class RoomClient(
     /** Fire and forget; false when there is no open socket (commands are not queued across outages). */
     fun send(message: ClientMessage): Boolean {
         val s = session ?: return false
-        if (message is BotStart || message is BotStop || message is BotVolume || message is BotMute) botCommandAt = clock()
+        if (message is BotStart || message is BotRefresh || message is BotStop || message is BotVolume || message is BotMute) botCommandAt = clock()
+        if (message is BotRefresh) {
+            // Spinner until the next state, but never forever if the bot does not answer.
+            _state.update { it.copy(botRefreshing = true) }
+            scope.launch { delay(REFRESH_TIMEOUT_MS); _state.update { it.copy(botRefreshing = false) } }
+        }
         scope.launch { runCatching { s.send(RoomJson.encode(message)) } }
         return true
     }
@@ -164,7 +169,7 @@ class RoomClient(
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
                     at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
-                    roomName = m.name ?: it.roomName, bot = m.bot,
+                    roomName = m.name ?: it.roomName, bot = m.bot, botRefreshing = false,
                 )
                 }
             }
@@ -191,6 +196,7 @@ class RoomClient(
     companion object {
         /** The cadence of the keep-alive ping that also keeps refining the clock. */
         const val PING_INTERVAL_MS = 5_000L
+        const val REFRESH_TIMEOUT_MS = 10_000L
 
         fun newClientId(): String = UUID.randomUUID().toString()
 

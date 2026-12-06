@@ -654,6 +654,11 @@
     <string name="bot_stop">Parar bot</string>
     <string name="bot_err_not_host">Somente o anfitrião pode controlar o bot.</string>
     <string name="bot_err_no_bot">Esta sala não tem bot.</string>
+    <string name="bot_channel_line">%1$s · %2$d no canal</string>
+    <string name="bot_channels_hidden">%d canais ocultos: o bot não pode entrar neles</string>
+    <string name="bot_channel_pick">Canal de voz</string>
+    <string name="bot_refresh">Atualizar canais</string>
+    <string name="bot_err_rejected">O bot não conseguiu usar esse canal.</string>
     <string name="rooms_members">Membros (%1$d)</string>
     <string name="rooms_host_badge">Anfitrião</string>
     <string name="rooms_you">Você</string>
