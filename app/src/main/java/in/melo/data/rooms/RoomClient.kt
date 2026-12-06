@@ -18,7 +18,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -67,10 +70,16 @@ class RoomClient(
     val clientId: String = newClientId(),
     private val connector: RoomConnector = KtorRoomConnector(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The friends identity, sent as `user=` so the server can apply join policy. */
+    private val userId: String? = null,
 ) {
     private val _state = MutableStateFlow(RoomState())
     val state: StateFlow<RoomState> = _state.asStateFlow()
     val clockOffset = ClockOffset()
+
+    private val _events = MutableSharedFlow<ServerMessage>(extraBufferCapacity = 32)
+    /** Every decoded server message, for listeners that care about events (knocks) rather than state. */
+    val events: SharedFlow<ServerMessage> = _events.asSharedFlow()
 
     @Volatile private var session: RoomSession? = null
     private var job: Job? = null
@@ -78,7 +87,7 @@ class RoomClient(
     /** The address every attempt dials; the client id never changes between attempts. */
     fun url(): String {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
-        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}"
+        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}${userId?.let { "&user=${enc(it)}" }.orEmpty()}"
     }
 
     fun start() {
@@ -125,7 +134,9 @@ class RoomClient(
     }
 
     private suspend fun handle(text: String, s: RoomSession) {
-        when (val m = RoomJson.decode(text) ?: return) {
+        val message = RoomJson.decode(text) ?: return
+        _events.tryEmit(message)
+        when (val m = message) {
             is StateMessage -> _state.update {
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
@@ -143,6 +154,7 @@ class RoomClient(
                 if (clockOffset.sampleCount < ClockOffset.WINDOW) ping(s)
             }
             is ErrorMessage -> _state.update { it.copy(lastError = m) }
+            is KnockMessage, is KnockResultMessage -> Unit // surfaced through [events]
         }
     }
 

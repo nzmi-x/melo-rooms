@@ -46,7 +46,10 @@ object RoomSessionHost {
         if (name.isNotBlank()) prefs.displayName = name.trim()
         val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
         player = roomPlayer
-        val client = RoomClient(scope, RoomEndpoint.wsBase(), room, prefs.displayName, prefs.clientId)
+        val client = RoomClient(
+            scope, RoomEndpoint.wsBase(), room, prefs.displayName, prefs.clientId,
+            userId = `in`.melo.data.friends.FriendsStore.get(app).identity?.userId,
+        )
         val created = RoomController(
             scope, client, roomPlayer ?: NoPlayer,
             initialNudgeMs = prefs.nudgeMs(room),
@@ -67,6 +70,22 @@ object RoomSessionHost {
         controller = null
         runCatching { player?.close() }; player = null
         _ui.value = RoomUiState()
+    }
+
+    /**
+     * Answers a friend's knock. "Always allow" saves that friend's policy first, then admits.
+     */
+    fun answerKnock(context: Context, userId: String, allow: Boolean, always: Boolean = false) {
+        val room = controller ?: return
+        if (allow && always) {
+            // Policy first, then the admit, so a refused save is not hidden behind a let-in.
+            scope.launch {
+                `in`.melo.data.friends.FriendsHost.get(context).repository.setPolicy(userId, `in`.melo.data.friends.FriendPolicy.Always)
+                room.answerKnock(userId, allow = true, once = false)
+            }
+        } else {
+            room.answerKnock(userId, allow, once = true)
+        }
     }
 
     fun setNudge(ms: Long) { controller?.setNudge(ms) }

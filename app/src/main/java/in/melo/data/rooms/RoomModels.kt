@@ -67,6 +67,17 @@ data class PongMessage(val t0: Long, val serverTime: Long) : ServerMessage
 @Serializable @SerialName("error")
 data class ErrorMessage(val code: String = "", val message: String = "") : ServerMessage
 
+/** A friend asking to join; only the host receives it. */
+@Serializable
+data class KnockFrom(val userId: String, val name: String = "")
+
+@Serializable @SerialName("knock")
+data class KnockMessage(val from: KnockFrom) : ServerMessage
+
+/** Outcome of this client's own knock: `admitted` (with a token), `pending`, or `denied`. */
+@Serializable @SerialName("knockResult")
+data class KnockResultMessage(val status: String, val token: String? = null) : ServerMessage
+
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @JsonClassDiscriminator("type")
@@ -101,6 +112,10 @@ data class Ping(val t0: Long) : ClientMessage
 
 @Serializable @SerialName("claimHost")
 data object ClaimHost : ClientMessage
+
+/** The host's answer to a knock. `once` is always sent: false means the friend is now always allowed. */
+@Serializable @SerialName("knockAnswer")
+data class KnockAnswer(val to: String, val allow: Boolean, val once: Boolean) : ClientMessage
 
 object RoomJson {
     val json = Json {

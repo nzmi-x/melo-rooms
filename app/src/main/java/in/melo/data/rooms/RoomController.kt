@@ -45,6 +45,8 @@ data class RoomUiState(
     val driftMs: Long? = null,
     val aligned: Boolean = false,
     val nudgeMs: Long = 0,
+    /** Host only: the friend waiting to be let in, until it expires. */
+    val knock: PendingKnock? = null,
     val banner: RoomBanner = RoomBanner.None,
     val errorMessage: String? = null,
 )
@@ -66,6 +68,8 @@ class RoomController(
     val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
 
     private var ticker: Job? = null
+    private var knockListener: Job? = null
+    private val knocks = KnockQueue()
     private var seekIssuedAt: Long? = null
     private var speed = 1f
     @Volatile private var nudgeMs = initialNudgeMs
@@ -73,6 +77,11 @@ class RoomController(
     fun start() {
         if (ticker?.isActive == true) return
         _ui.value = _ui.value.copy(joined = true)
+        knockListener = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            client.events.collect { event ->
+                if (event is KnockMessage) knocks.add(event.from.userId, event.from.name, clock())
+            }
+        }
         client.start()
         ticker = scope.launch {
             while (isActive) {
@@ -84,6 +93,8 @@ class RoomController(
 
     fun leave() {
         ticker?.cancel(); ticker = null
+        knockListener?.cancel(); knockListener = null
+        knocks.clear()
         client.stop()
         resetSpeed()
         _ui.value = RoomUiState(roomCode = client.room, nudgeMs = nudgeMs)
@@ -97,6 +108,14 @@ class RoomController(
     }
 
     fun send(message: ClientMessage): Boolean = client.send(message)
+
+    /** Answers a knock. [once] false means the friend is now always allowed (the caller saves that policy). */
+    fun answerKnock(userId: String, allow: Boolean, once: Boolean): Boolean {
+        val sent = client.send(KnockAnswer(to = userId, allow = allow, once = once))
+        knocks.remove(userId)
+        _ui.value = _ui.value.copy(knock = knocks.current(clock()))
+        return sent
+    }
 
     /** One pass of the loop; public so tests drive time themselves. */
     fun tick(localNow: Long) {
@@ -140,6 +159,7 @@ class RoomController(
             driftMs = drift,
             aligned = aligned,
             nudgeMs = nudgeMs,
+            knock = if (room.you != null && room.you == host) knocks.current(localNow) else null,
             banner = when {
                 room.connected && room.lastError != null -> RoomBanner.ServerError
                 room.connected -> RoomBanner.None
