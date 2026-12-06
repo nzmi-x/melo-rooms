@@ -1,0 +1,155 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.data.rooms
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
+import java.util.UUID
+
+/** One open socket, whatever carries it. */
+interface RoomSession {
+    suspend fun send(text: String)
+
+    /** Suspends reading frames until the socket closes; returns or throws when it does. */
+    suspend fun receive(onText: suspend (String) -> Unit)
+}
+
+fun interface RoomConnector {
+    /** Opens [url], runs [block] while it is open, and throws if it cannot open. */
+    suspend fun connect(url: String, block: suspend (RoomSession) -> Unit)
+}
+
+class KtorRoomConnector(private val http: HttpClient = HttpClient(OkHttp) { install(WebSockets) }) : RoomConnector {
+    override suspend fun connect(url: String, block: suspend (RoomSession) -> Unit) {
+        http.webSocket(urlString = url) {
+            block(object : RoomSession {
+                override suspend fun send(text: String) = this@webSocket.send(Frame.Text(text))
+                override suspend fun receive(onText: suspend (String) -> Unit) {
+                    for (frame in incoming) if (frame is Frame.Text) onText(frame.readText())
+                }
+            })
+        }
+    }
+}
+
+/**
+ * The listener's end of a room: keeps one socket open with exponential backoff,
+ * says hello on every open, and publishes the timeline as [state].
+ * Nothing here throws into the caller; failures end up in [state] or are retried.
+ */
+class RoomClient(
+    private val scope: CoroutineScope,
+    private val baseUrl: String,
+    val room: String,
+    private val name: String,
+    /** Stable across reconnects (and ideally launches): it is how the server knows this member. */
+    val clientId: String = newClientId(),
+    private val connector: RoomConnector = KtorRoomConnector(),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val _state = MutableStateFlow(RoomState())
+    val state: StateFlow<RoomState> = _state.asStateFlow()
+    val clockOffset = ClockOffset()
+
+    @Volatile private var session: RoomSession? = null
+    private var job: Job? = null
+
+    /** The address every attempt dials; the client id never changes between attempts. */
+    fun url(): String {
+        fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}"
+    }
+
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch {
+            var attempt = 0
+            while (isActive) {
+                try {
+                    connector.connect(url()) { s ->
+                        attempt = 0
+                        session = s
+                        _state.update { it.copy(connected = true) }
+                        s.send(RoomJson.encode(Hello(name)))
+                        ping(s)
+                        s.receive { text -> handle(text, s) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Retried below; the UI sees connected = false.
+                } finally {
+                    session = null
+                    _state.update { it.copy(connected = false) }
+                }
+                delay(backoffMs(attempt++))
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    /** Fire and forget; false when there is no open socket (commands are not queued across outages). */
+    fun send(message: ClientMessage): Boolean {
+        val s = session ?: return false
+        scope.launch { runCatching { s.send(RoomJson.encode(message)) } }
+        return true
+    }
+
+    private suspend fun ping(s: RoomSession) {
+        runCatching { s.send(RoomJson.encode(Ping(clock()))) }
+    }
+
+    private suspend fun handle(text: String, s: RoomSession) {
+        when (val m = RoomJson.decode(text) ?: return) {
+            is StateMessage -> _state.update {
+                it.copy(
+                    queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
+                    at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
+                )
+            }
+            is TrackMessage -> _state.update {
+                val queue = if (m.index in it.queue.indices) it.queue.toMutableList().also { q -> q[m.index] = m.track } else it.queue
+                it.copy(queue = queue, index = m.index, playing = true, positionMs = 0, at = m.at)
+            }
+            is TimelineMessage -> _state.update { it.copy(playing = m.playing, positionMs = m.positionMs, at = m.at) }
+            is QueueMessage -> _state.update { it.copy(queue = m.queue, index = it.index.coerceAtMost(m.queue.lastIndex)) }
+            is PongMessage -> {
+                clockOffset.addSample(m.t0, m.serverTime, clock())
+                if (clockOffset.sampleCount < ClockOffset.WINDOW) ping(s)
+            }
+            is ErrorMessage -> _state.update { it.copy(lastError = m) }
+        }
+    }
+
+    companion object {
+        fun newClientId(): String = UUID.randomUUID().toString()
+
+        /** 1 s, 2 s, 4 s ... capped at 30 s. */
+        fun backoffMs(attempt: Int): Long = (1000L shl attempt.coerceIn(0, 5)).coerceAtMost(30_000L)
+    }
+}

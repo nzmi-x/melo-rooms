@@ -1,0 +1,117 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.data.rooms
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+/*
+ * Wire models of the Listen Together session protocol (v1), mirrored from the
+ * server's protocol table: JSON text frames discriminated by `type`.
+ */
+
+/** The canonical track object. The server stores it verbatim; nothing else belongs here. */
+@Serializable
+data class TrackRef(
+    val key: String,
+    val durationMs: Long,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val isrc: String? = null,
+    val cover: String? = null,
+)
+
+@Serializable
+data class Member(val id: String = "", val name: String = "")
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface ServerMessage
+
+@Serializable @SerialName("state")
+data class StateMessage(
+    val queue: List<TrackRef> = emptyList(),
+    val index: Int = -1,
+    val playing: Boolean = false,
+    val positionMs: Long = 0,
+    val at: Long = 0,
+    val serverTime: Long = 0,
+    val hostId: String? = null,
+    val members: List<Member> = emptyList(),
+    val you: String? = null,
+) : ServerMessage
+
+@Serializable @SerialName("track")
+data class TrackMessage(val track: TrackRef, val index: Int, val at: Long) : ServerMessage
+
+@Serializable @SerialName("timeline")
+data class TimelineMessage(val playing: Boolean, val positionMs: Long, val at: Long) : ServerMessage
+
+@Serializable @SerialName("queue")
+data class QueueMessage(val queue: List<TrackRef> = emptyList()) : ServerMessage
+
+@Serializable @SerialName("pong")
+data class PongMessage(val t0: Long, val serverTime: Long) : ServerMessage
+
+@Serializable @SerialName("error")
+data class ErrorMessage(val code: String = "", val message: String = "") : ServerMessage
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface ClientMessage
+
+@Serializable @SerialName("hello")
+data class Hello(val name: String) : ClientMessage
+
+@Serializable @SerialName("queue.add")
+data class QueueAdd(val tracks: List<TrackRef>) : ClientMessage
+
+@Serializable @SerialName("queue.remove")
+data class QueueRemove(val index: Int) : ClientMessage
+
+@Serializable @SerialName("play")
+data class Play(val index: Int) : ClientMessage
+
+@Serializable @SerialName("pause")
+data object Pause : ClientMessage
+
+@Serializable @SerialName("resume")
+data object Resume : ClientMessage
+
+@Serializable @SerialName("seek")
+data class Seek(val positionMs: Long) : ClientMessage
+
+@Serializable @SerialName("skip")
+data object Skip : ClientMessage
+
+@Serializable @SerialName("ping")
+data class Ping(val t0: Long) : ClientMessage
+
+@Serializable @SerialName("claimHost")
+data object ClaimHost : ClientMessage
+
+object RoomJson {
+    val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = false
+    }
+
+    fun encode(message: ClientMessage): String = json.encodeToString(ClientMessage.serializer(), message)
+
+    /** Null for a frame that is not valid JSON or has a type this client does not know. */
+    fun decode(text: String): ServerMessage? =
+        runCatching { json.decodeFromString(ServerMessage.serializer(), text) }.getOrNull()
+}
