@@ -640,6 +640,7 @@
     <string name="rooms_create">Crea stanza</string>
     <string name="rooms_create_failed">Impossibile creare la stanza</string>
     <string name="rooms_leave">Esci dalla stanza</string>
+    <string name="queue_room_skip">Salta brano</string>
     <string name="bot_title">Bot Discord</string>
     <string name="bot_none">Nessun bot in questa stanza</string>
     <string name="bot_none_hint">L\'host può avviare il bot Discord per questa stanza.</string>

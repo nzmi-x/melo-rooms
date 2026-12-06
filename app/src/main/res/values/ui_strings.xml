@@ -639,6 +639,7 @@
     <string name="rooms_create">Create room</string>
     <string name="rooms_create_failed">Could not create a room</string>
     <string name="rooms_leave">Leave room</string>
+    <string name="queue_room_skip">Skip track</string>
     <string name="bot_title">Discord bot</string>
     <string name="bot_none">No bot in this room</string>
     <string name="bot_none_hint">The host can start the Discord bot for this room.</string>

@@ -111,6 +111,14 @@ internal fun UnifiedPlayerQueueLayer(
         }
 
         if (shouldRenderQueueSheet) {
+            // While a room is joined the sheet lists the room's queue (read-only); otherwise the local one, untouched.
+            val roomUi by `in`.melo.data.rooms.RoomSessionHost.ui.collectAsStateWithLifecycle()
+            val content = remember(roomUi, currentPlaybackQueue, currentMediaItemIndex, infrequentPlayerState.currentSong?.id, currentQueueSourceName) {
+                `in`.melo.data.rooms.RoomQueueView.choose(
+                    roomUi, currentPlaybackQueue, currentMediaItemIndex,
+                    infrequentPlayerState.currentSong?.id, currentQueueSourceName,
+                )
+            }
             MaterialTheme(
                 colorScheme = albumColorScheme,
                 typography = MaterialTheme.typography,
@@ -133,22 +141,24 @@ internal fun UnifiedPlayerQueueLayer(
                                 onQueueSheetHeightPxChange(measuredHeight)
                             }
                         },
-                    queue = currentPlaybackQueue,
-                    currentQueueSourceName = currentQueueSourceName,
-                    currentSongId = infrequentPlayerState.currentSong?.id,
-                    currentMediaItemIndex = currentMediaItemIndex,
+                    queue = content.songs,
+                    currentQueueSourceName = content.sourceName,
+                    currentSongId = content.currentSongId,
+                    currentMediaItemIndex = content.currentIndex,
+                    readOnly = content.readOnly,
+                    onSkip = if (content.canSkip) ({ `in`.melo.data.rooms.RoomSessionHost.send(`in`.melo.data.rooms.Skip) }) else null,
                     isVisible = showQueueSheet,
                     isPlaying = infrequentPlayerState.isPlaying,
                     onDismiss = onDismissQueue,
                     onSongInfoClick = onSongInfoClick,
-                    onPlaySong = onPlaySong,
-                    onRemoveSong = onRemoveSong,
-                    onReorder = onReorder,
+                    onPlaySong = if (content.fromRoom) { _, _ -> } else onPlaySong,
+                    onRemoveSong = if (content.fromRoom) { _ -> } else onRemoveSong,
+                    onReorder = if (content.fromRoom) { _, _ -> } else onReorder,
                     repeatMode = infrequentPlayerState.repeatMode,
                     isShuffleOn = infrequentPlayerState.isShuffleEnabled,
                     onToggleRepeat = onToggleRepeat,
                     onToggleShuffle = onToggleShuffle,
-                    onClearQueue = onClearQueue,
+                    onClearQueue = if (content.fromRoom) ({}) else onClearQueue,
                     activeTimerValueDisplay = activeTimerValueDisplay,
                     activeTimerDurationMinutes = activeTimerDurationMinutes,
                         isEndOfTrackTimerActive = isEndOfTrackTimerActive,

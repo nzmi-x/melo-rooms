@@ -640,6 +640,7 @@
     <string name="rooms_create">Crear sala</string>
     <string name="rooms_create_failed">No se pudo crear la sala</string>
     <string name="rooms_leave">Salir de la sala</string>
+    <string name="queue_room_skip">Saltar canción</string>
     <string name="bot_title">Bot de Discord</string>
     <string name="bot_none">No hay bot en esta sala</string>
     <string name="bot_none_hint">El anfitrión puede iniciar el bot de Discord para esta sala.</string>

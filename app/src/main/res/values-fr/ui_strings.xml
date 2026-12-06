@@ -640,6 +640,7 @@
     <string name="rooms_create">Créer un salon</string>
     <string name="rooms_create_failed">Impossible de créer un salon</string>
     <string name="rooms_leave">Quitter le salon</string>
+    <string name="queue_room_skip">Passer le titre</string>
     <string name="bot_title">Bot Discord</string>
     <string name="bot_none">Pas de bot dans ce salon</string>
     <string name="bot_none_hint">L\'hôte peut démarrer le bot Discord pour ce salon.</string>

@@ -218,6 +218,10 @@ fun QueueBottomSheet(
     queueSheetOffset: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = MeloLayout.SheetShape,
+    /** A joined room's queue: no reordering, swiping or clearing. */
+    readOnly: Boolean = false,
+    /** The host's "skip" in a room; null hides it. */
+    onSkip: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     var showTimerOptions by rememberSaveable { mutableStateOf(false) }
@@ -813,7 +817,7 @@ fun QueueBottomSheet(
                                 if (queueIndex !in activeSongSource.indices) return@items
                                 val itemStableKey = activeKeyAt(index)
                                 val song = activeSongSource[queueIndex]
-                                val canReorder = index > currentSongDisplayIndex
+                                val canReorder = !readOnly && index > currentSongDisplayIndex
                                 ReorderableItem(
                                     state = reorderableState,
                                     key = itemStableKey,
@@ -1054,7 +1058,19 @@ fun QueueBottomSheet(
                                     }
                                 )
                             }
-                            QueueToolbarMenuButton(
+                            if (onSkip != null) {
+                                QueueToolbarMenuButton(
+                                    text = stringResource(R.string.queue_room_skip),
+                                    icon = MeloIcons.MusicNote,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    backdrop = queueBackdrop,
+                                    onClick = {
+                                        isFabExpanded = false
+                                        onSkip()
+                                    }
+                                )
+                            }
+                            if (!readOnly) QueueToolbarMenuButton(
                                 text = stringResource(R.string.queue_action_clear_queue),
                                 icon = MeloIcons.ClearAll,
                                 contentColor = MaterialTheme.colorScheme.error,
