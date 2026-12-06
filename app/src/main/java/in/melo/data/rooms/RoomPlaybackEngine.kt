@@ -11,7 +11,9 @@ package `in`.melo.data.rooms
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -61,6 +63,10 @@ class RoomPlaybackEngine(
     private var eventJob: Job? = null
     private val unresolvable = HashSet<String>()
 
+    /** The next queue entry, resolved in the background: one entry, keyed by track key. */
+    private class Warm(val key: String, val at: Long, val result: Deferred<ResolvedTrack?>)
+    private var warm: Warm? = null
+
     val controller = RoomController(scope, client, player, clock, initialNudgeMs, onNudgeChanged, syncEnabled = { ready })
     val ui: StateFlow<RoomUiState> get() = controller.ui
     val botFailures get() = client.botFailures
@@ -82,6 +88,7 @@ class RoomPlaybackEngine(
         eventJob?.cancel(); eventJob = null
         loadJob?.cancel(); loadJob = null
         ready = false; loadedKey = null; unresolvable.clear()
+        dropWarm()
         runCatching { player.setPlaying(false) }
         controller.leave()
     }
@@ -110,6 +117,7 @@ class RoomPlaybackEngine(
                 loadJob?.cancel(); ready = false; loadedKey = null
                 player.setPlaying(false)
             }
+            dropWarm()
             return
         }
         when {
@@ -117,6 +125,37 @@ class RoomPlaybackEngine(
             event is TrackMessage -> if (track.key in unresolvable) load(track) else restart(room)
             else -> applyTransport(room)
         }
+        if (ready) prefetchNext(room) // a queue change can change what is next
+    }
+
+    private fun dropWarm() { warm?.result?.cancel(); warm = null }
+
+    /** Starts resolving the entry after the current one, unless it already is (or is being) resolved. */
+    private fun prefetchNext(room: RoomState) {
+        val next = room.queue.getOrNull(room.index + 1)
+        if (next == null || next.key == room.queue.getOrNull(room.index)?.key) { dropWarm(); return }
+        val now = clock()
+        warm?.let { if (it.key == next.key && now - it.at < WARM_TTL_MS) return }
+        dropWarm()
+        warm = Warm(next.key, now, scope.async { safeResolve(next) })
+    }
+
+    private suspend fun safeResolve(track: TrackRef): ResolvedTrack? = try {
+        resolver.resolve(track)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The warm result when it is for [track] and still fresh (consumed either way), else a resolve now. */
+    private suspend fun resolveOrWarm(track: TrackRef): ResolvedTrack? {
+        val w = warm
+        if (w != null && w.key == track.key) {
+            warm = null
+            if (clock() - w.at < WARM_TTL_MS) w.result.await()?.let { return it }
+        }
+        return safeResolve(track)
     }
 
     private fun load(track: TrackRef) {
@@ -124,13 +163,7 @@ class RoomPlaybackEngine(
         loadedKey = track.key
         ready = false
         loadJob = scope.launch {
-            val resolved = try {
-                resolver.resolve(track)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+            val resolved = resolveOrWarm(track)
             if (resolved == null) {
                 unresolvable += track.key
                 controller.setSkipped(track.title ?: track.key)
@@ -146,6 +179,7 @@ class RoomPlaybackEngine(
             player.load(resolved, target, room.playing)
             controller.noteSeek(now)
             ready = true
+            prefetchNext(room)
         }
     }
 
@@ -167,5 +201,10 @@ class RoomPlaybackEngine(
             player.seekToMs(it.positionMs)
             controller.noteSeek(now)
         }
+    }
+
+    companion object {
+        /** Resolved stream addresses go stale; a warm entry older than this is resolved again. */
+        const val WARM_TTL_MS = 10 * 60_000L
     }
 }
