@@ -385,7 +385,6 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
         modifier = Modifier.fillMaxSize()
             .then(if (ambientBlobs != null) Modifier.ambientTouchHold() else Modifier)
             .then(if (recordBackdrop) Modifier.layerBackdrop(screenBackdrop) else Modifier),
-        snackbarHost = { SnackbarHost(snackbar) { MeloSnackbar(it) } },
         bottomBar = {
             if (shouldRenderNavigationBar) {
                 val currentSongId by remember {
@@ -588,6 +587,15 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
                 collapsedExtraEndPx = foldExtraEndPx,
                 collapsedExtraYPx = foldExtraYPx,
             )
+
+            // The one snackbar host, drawn after (so over) the player sheet, collapsed or expanded, and lifted by the
+            // mini player's own margin so neither it nor the navigation bar covers a message.
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(
+                    bottom = `in`.melo.presentation.components.SnackbarClearance.bottom(miniPlayerBottomMargin, showPlayerContentInitially),
+                ),
+            ) { MeloSnackbar(it) }
 
             val dismissUndoBarSlice by remember {
                 playerViewModel.playerUiState

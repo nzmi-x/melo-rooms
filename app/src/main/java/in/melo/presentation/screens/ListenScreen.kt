@@ -67,8 +67,7 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
         if (RoomIdentity.needsPrompt(context)) afterName = proceed else proceed()
     }
 
-    // Refusals of bot commands: the server's own words, else ours. Never anything that can crash the screen.
-    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    // Refusals of bot commands: the server's own words, else ours, shown in the app's one snackbar host.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         `in`.melo.data.rooms.RoomSessionHost.botFailures.collect { failure ->
             val text = failure.serverMessage ?: context.getString(
@@ -78,7 +77,7 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
                     `in`.melo.data.rooms.BotFailure.Kind.Rejected -> R.string.bot_err_rejected
                 },
             )
-            runCatching { snackbar.showSnackbar(text) }
+            runCatching { model.showMessage(text) }
         }
     }
 
@@ -86,7 +85,6 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(topBarScroll.connection),
         containerColor = `in`.melo.presentation.components.pageBackground(),
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, topBarScroll.offsetPx.toInt()) }) {
                 HomeGradientTopBar(
