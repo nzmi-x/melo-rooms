@@ -1,0 +1,140 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"childIndexes" : 
+					[
+						1
+					],
+					"hasInstallRule" : true,
+					"jsonFile" : "directory-.-Debug-f5ebdc15457944623624.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.6.0"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"build" : "_deps/oboe-build",
+					"hasInstallRule" : true,
+					"jsonFile" : "directory-_deps.oboe-build-Debug-36df9561fb53290db505.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.22.1"
+					},
+					"parentIndex" : 0,
+					"projectIndex" : 1,
+					"source" : "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64/_deps/oboe-src",
+					"targetIndexes" : 
+					[
+						5
+					]
+				}
+			],
+			"name" : "Debug",
+			"projects" : 
+			[
+				{
+					"childIndexes" : 
+					[
+						1
+					],
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "melo_native",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"directoryIndexes" : 
+					[
+						1
+					],
+					"name" : "oboe",
+					"parentIndex" : 0,
+					"targetIndexes" : 
+					[
+						5
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "melo_analysis::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-melo_analysis-Debug-bed7214df3367cef9161.json",
+					"name" : "melo_analysis",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "melo_exclusive::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-melo_exclusive-Debug-c5ea7ff13a8f22557e41.json",
+					"name" : "melo_exclusive",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "melo_libusb::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-melo_libusb-Debug-a456a7ef2685bcbd4e1b.json",
+					"name" : "melo_libusb",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "melo_loopmix::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-melo_loopmix-Debug-d106577263bb9832e555.json",
+					"name" : "melo_loopmix",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "melo_usb::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-melo_usb-Debug-872aca73f8c5feabee3f.json",
+					"name" : "melo_usb",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 1,
+					"id" : "oboe::@34d0455163043826f65a",
+					"jsonFile" : "target-oboe-Debug-eb0c844221a58cd792ba.json",
+					"name" : "oboe",
+					"projectIndex" : 1
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64",
+		"source" : "/home/naz/Documents/melo-rooms/app/src/main/cpp"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 3
+	}
+}

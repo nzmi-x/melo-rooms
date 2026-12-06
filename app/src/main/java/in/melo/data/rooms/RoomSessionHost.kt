@@ -32,7 +32,7 @@ object RoomSessionHost {
     private val _ui = MutableStateFlow(RoomUiState())
     val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
 
-    private var controller: RoomController? = null
+    private var engine: RoomPlaybackEngine? = null
     private var player: MediaControllerRoomPlayer? = null
     private var mirror: Job? = null
 
@@ -51,12 +51,12 @@ object RoomSessionHost {
             scope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
             userId = `in`.melo.data.friends.FriendsStore.get(app).identity?.userId,
         )
-        val created = RoomController(
-            scope, client, roomPlayer ?: NoPlayer,
+        val created = RoomPlaybackEngine(
+            scope, client, roomPlayer ?: NoPlayer, AddonRoomTrackResolver(app),
             initialNudgeMs = prefs.nudgeMs(room),
             onNudgeChanged = { prefs.setNudgeMs(room, it) },
         )
-        controller = created
+        engine = created
         mirror = scope.launch { created.ui.collect { _ui.value = it } }
         created.start()
     }
@@ -66,18 +66,23 @@ object RoomSessionHost {
         RoomEndpoint.create().onSuccess { join(context, it) }
 
     fun leave() {
-        controller?.leave()
+        engine?.leave()
         mirror?.cancel(); mirror = null
-        controller = null
+        engine = null
         runCatching { player?.close() }; player = null
         _ui.value = RoomUiState()
     }
+
+    fun setNudge(ms: Long) { engine?.controller?.setNudge(ms) }
+
+    /** A transport action: sent to the room, and acted on here at once only by the host. */
+    fun send(message: ClientMessage) { engine?.transport(message) }
 
     /**
      * Answers a friend's knock. "Always allow" saves that friend's policy first, then admits.
      */
     fun answerKnock(context: Context, userId: String, allow: Boolean, always: Boolean = false) {
-        val room = controller ?: return
+        val room = engine?.controller ?: return
         if (allow && always) {
             // Policy first, then the admit, so a refused save is not hidden behind a let-in.
             scope.launch {
@@ -89,14 +94,14 @@ object RoomSessionHost {
         }
     }
 
-    fun setNudge(ms: Long) { controller?.setNudge(ms) }
-
-    fun send(message: ClientMessage) { controller?.send(message) }
-
-    private object NoPlayer : RoomPlayer {
+    private object NoPlayer : RoomMediaPlayer {
         override fun currentPositionMs(): Long? = null
         override fun isBuffering(): Boolean = false
         override fun seekToMs(positionMs: Long) = Unit
         override fun setSpeed(speed: Float) = Unit
+        override fun load(track: ResolvedTrack, startMs: Long, play: Boolean) = Unit
+        override fun setPlaying(playing: Boolean) = Unit
+        override fun isPlaying(): Boolean = false
+        override fun currentMediaId(): String? = null
     }
 }

@@ -45,6 +45,13 @@ data class RoomUiState(
     val driftMs: Long? = null,
     val aligned: Boolean = false,
     val nudgeMs: Long = 0,
+    /** The room's name: its own, else the host's, else its code. */
+    val title: String = "",
+    /** The room's queue as the server holds it, for the queue list. */
+    val queue: List<TrackRef> = emptyList(),
+    val index: Int = -1,
+    /** A track this phone could not resolve anywhere and so is not playing; the room carries on. */
+    val skippedTitle: String? = null,
     /** Host only: the friend waiting to be let in, until it expires. */
     val knock: PendingKnock? = null,
     val banner: RoomBanner = RoomBanner.None,
@@ -63,6 +70,8 @@ class RoomController(
     private val clock: () -> Long = System::currentTimeMillis,
     initialNudgeMs: Long = 0,
     private val onNudgeChanged: (Long) -> Unit = {},
+    /** False while a new track is being loaded, so the old one is not "corrected" toward the new timeline. */
+    private val syncEnabled: () -> Boolean = { true },
 ) {
     private val _ui = MutableStateFlow(RoomUiState(roomCode = client.room, nudgeMs = initialNudgeMs))
     val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
@@ -72,6 +81,7 @@ class RoomController(
     private val knocks = KnockQueue()
     private var seekIssuedAt: Long? = null
     private var speed = 1f
+    @Volatile private var skippedTitle: String? = null
     @Volatile private var nudgeMs = initialNudgeMs
 
     fun start() {
@@ -109,6 +119,14 @@ class RoomController(
 
     fun send(message: ClientMessage): Boolean = client.send(message)
 
+    /** The engine moved the player itself: hold decisions until it settles. */
+    fun noteSeek(localNow: Long) { seekIssuedAt = localNow; resetSpeed() }
+
+    fun setSkipped(title: String?) {
+        skippedTitle = title
+        _ui.value = _ui.value.copy(skippedTitle = title)
+    }
+
     /** Answers a knock. [once] false means the friend is now always allowed (the caller saves that policy). */
     fun answerKnock(userId: String, allow: Boolean, once: Boolean): Boolean {
         val sent = client.send(KnockAnswer(to = userId, allow = allow, once = once))
@@ -127,7 +145,7 @@ class RoomController(
         var drift: Long? = null
         var aligned = false
         val actual = player.currentPositionMs()
-        if (room.connected && offsetKnown && actual != null && track != null) {
+        if (room.connected && offsetKnown && actual != null && track != null && syncEnabled()) {
             val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(localNow)) + nudgeMs
             drift = actual - target
             val inFlight = seekIssuedAt?.let { localNow - it < SEEK_SETTLE_MS } == true
@@ -159,6 +177,10 @@ class RoomController(
             driftMs = drift,
             aligned = aligned,
             nudgeMs = nudgeMs,
+            title = room.roomName?.takeIf(String::isNotBlank) ?: room.members.firstOrNull { it.id == host }?.name ?: client.room,
+            queue = room.queue,
+            index = room.index,
+            skippedTitle = skippedTitle,
             knock = if (room.you != null && room.you == host) knocks.current(localNow) else null,
             banner = when {
                 room.connected && room.lastError != null -> RoomBanner.ServerError

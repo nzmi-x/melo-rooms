@@ -50,6 +50,8 @@ data class StateMessage(
     val hostId: String? = null,
     val members: List<Member> = emptyList(),
     val you: String? = null,
+    /** The room's own name, when the server has one. */
+    val name: String? = null,
 ) : ServerMessage
 
 @Serializable @SerialName("track")

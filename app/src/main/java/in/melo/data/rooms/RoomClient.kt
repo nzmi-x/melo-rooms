@@ -135,12 +135,12 @@ class RoomClient(
 
     private suspend fun handle(text: String, s: RoomSession) {
         val message = RoomJson.decode(text) ?: return
-        _events.tryEmit(message)
         when (val m = message) {
             is StateMessage -> _state.update {
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
                     at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
+                    roomName = m.name ?: it.roomName,
                 )
             }
             is TrackMessage -> _state.update {
@@ -156,6 +156,8 @@ class RoomClient(
             is ErrorMessage -> _state.update { it.copy(lastError = m) }
             is KnockMessage, is KnockResultMessage -> Unit // surfaced through [events]
         }
+        // After the state is updated, so a listener reacting to an event reads the state it describes.
+        _events.tryEmit(message)
     }
 
     companion object {

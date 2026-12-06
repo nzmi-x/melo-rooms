@@ -1,0 +1,58 @@
+{
+  "buildFiles": [
+    "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64/_deps/oboe-src/CMakeLists.txt",
+    "/home/naz/Documents/melo-rooms/app/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/home/naz/Android/Sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/home/naz/Android/Sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "melo_libusb::@6890427a1f51a3e7e1df": {
+      "artifactName": "melo_libusb",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64/libmelo_libusb.a",
+      "runtimeFiles": []
+    },
+    "melo_loopmix::@6890427a1f51a3e7e1df": {
+      "artifactName": "melo_loopmix",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/x86_64/libmelo_loopmix.so",
+      "runtimeFiles": []
+    },
+    "melo_exclusive::@6890427a1f51a3e7e1df": {
+      "artifactName": "melo_exclusive",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/x86_64/libmelo_exclusive.so",
+      "runtimeFiles": []
+    },
+    "oboe::@34d0455163043826f65a": {
+      "artifactName": "oboe",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/x86_64/_deps/oboe-build/liboboe.a",
+      "runtimeFiles": []
+    },
+    "melo_analysis::@6890427a1f51a3e7e1df": {
+      "artifactName": "melo_analysis",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/x86_64/libmelo_analysis.so",
+      "runtimeFiles": []
+    },
+    "melo_usb::@6890427a1f51a3e7e1df": {
+      "artifactName": "melo_usb",
+      "abi": "x86_64",
+      "output": "/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/x86_64/libmelo_usb.so",
+      "runtimeFiles": []
+    }
+  }
+}

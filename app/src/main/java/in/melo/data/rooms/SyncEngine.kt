@@ -30,6 +30,7 @@ data class RoomState(
     val hostId: String? = null,
     val members: List<Member> = emptyList(),
     val you: String? = null,
+    val roomName: String? = null,
     val lastError: ErrorMessage? = null,
 )
 

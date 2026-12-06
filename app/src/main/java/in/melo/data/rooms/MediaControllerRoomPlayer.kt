@@ -22,7 +22,8 @@ import `in`.melo.playback.MeloPlaybackService
  * Call from the main thread.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class MediaControllerRoomPlayer(context: Context) : RoomPlayer, AutoCloseable {
+class MediaControllerRoomPlayer(context: Context) : RoomMediaPlayer, AutoCloseable {
+    private val app = context.applicationContext
     private val future = MediaController.Builder(
         context.applicationContext,
         SessionToken(context.applicationContext, ComponentName(context.applicationContext, MeloPlaybackService::class.java)),
@@ -34,6 +35,22 @@ class MediaControllerRoomPlayer(context: Context) : RoomPlayer, AutoCloseable {
     override fun isBuffering(): Boolean = controller?.playbackState == Player.STATE_BUFFERING
     override fun seekToMs(positionMs: Long) { controller?.seekTo(positionMs) }
     override fun setSpeed(speed: Float) { controller?.playbackParameters = PlaybackParameters(speed) }
+
+    override fun load(track: ResolvedTrack, startMs: Long, play: Boolean) {
+        val c = controller ?: return
+        // The same item a normal queue entry becomes, so the service plays it down the add-on path.
+        val music = `in`.melo.data.Music(
+            id = track.mediaId, title = track.title, subtitle = track.artist, kind = `in`.melo.data.MusicKind.Track,
+            imageUrl = track.coverUrl, durationMs = track.durationMs.toInt(), album = track.album,
+        )
+        c.setMediaItem(`in`.melo.playback.playableItem(app, music), startMs.coerceAtLeast(0))
+        c.prepare()
+        c.playWhenReady = play
+    }
+
+    override fun setPlaying(playing: Boolean) { controller?.playWhenReady = playing }
+    override fun isPlaying(): Boolean = controller?.playWhenReady == true
+    override fun currentMediaId(): String? = controller?.currentMediaItem?.mediaId
 
     override fun close() { MediaController.releaseFuture(future) }
 }

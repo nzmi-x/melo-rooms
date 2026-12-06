@@ -1,0 +1,18 @@
+                        -H/home/naz/Documents/melo-rooms/app/src/main/cpp
+-DCMAKE_SYSTEM_NAME=Android
+-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+-DCMAKE_SYSTEM_VERSION=26
+-DANDROID_PLATFORM=android-26
+-DANDROID_ABI=arm64-v8a
+-DCMAKE_ANDROID_ARCH_ABI=arm64-v8a
+-DANDROID_NDK=/home/naz/Android/Sdk/ndk/27.0.12077973
+-DCMAKE_ANDROID_NDK=/home/naz/Android/Sdk/ndk/27.0.12077973
+-DCMAKE_TOOLCHAIN_FILE=/home/naz/Android/Sdk/ndk/27.0.12077973/build/cmake/android.toolchain.cmake
+-DCMAKE_MAKE_PROGRAM=/home/naz/Android/Sdk/cmake/3.22.1/bin/ninja
+-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/arm64-v8a
+-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=/home/naz/Documents/melo-rooms/app/build/intermediates/cxx/Debug/6a5j4o3v/obj/arm64-v8a
+-DCMAKE_BUILD_TYPE=Debug
+-B/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a
+-GNinja
+                        Build command args: []
+                        Version: 2

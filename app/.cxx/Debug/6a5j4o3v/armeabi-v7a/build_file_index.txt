@@ -1,0 +1,2 @@
+/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/armeabi-v7a/_deps/oboe-src/CMakeLists.txt
+/home/naz/Documents/melo-rooms/app/src/main/cpp/CMakeLists.txt

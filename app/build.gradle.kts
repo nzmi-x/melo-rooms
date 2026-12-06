@@ -218,6 +218,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.20")
     testImplementation("org.json:json:20250517")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // A real websocket server for the rooms client tests only.
+    testImplementation("io.ktor:ktor-server-cio:3.5.2")
+    testImplementation("io.ktor:ktor-server-websockets:3.5.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

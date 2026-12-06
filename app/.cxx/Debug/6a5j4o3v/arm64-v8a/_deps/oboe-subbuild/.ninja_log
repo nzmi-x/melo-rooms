@@ -1,0 +1,21 @@
+# ninja log v5
+0	12	1796552468068578616	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-mkdir	a16a4cd8ab8bf82d
+0	12	1796552468068578616	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-mkdir	a16a4cd8ab8bf82d
+12	5692	1796552473748376389	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-download	97d9aaac2b130711
+12	5692	1796552473748376389	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-download	97d9aaac2b130711
+5692	5696	1796552473752376246	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-update	8f8b7f9427ce36f5
+5692	5696	1796552473752376246	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-update	8f8b7f9427ce36f5
+5696	5699	1796552473756376104	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-patch	ef8007557d78db39
+5696	5699	1796552473756376104	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-patch	ef8007557d78db39
+5699	5703	1796552473759375998	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-configure	2e31a325e03dddd3
+5699	5703	1796552473759375998	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-configure	2e31a325e03dddd3
+5703	5707	1796552473763375855	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-build	c3985b111c7384a3
+5703	5707	1796552473763375855	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-build	c3985b111c7384a3
+5707	5712	1796552473768375677	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-install	828b74276132d0f
+5707	5712	1796552473768375677	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-install	828b74276132d0f
+5712	5715	1796552473771375570	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-test	38c24583f6efe020
+5712	5715	1796552473771375570	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-test	38c24583f6efe020
+5715	5720	1796552473776375392	CMakeFiles/oboe-populate-complete	67cc8ca19e6cda8
+5715	5720	1796552473776375392	oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-done	67cc8ca19e6cda8
+5715	5720	1796552473776375392	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/CMakeFiles/oboe-populate-complete	67cc8ca19e6cda8
+5715	5720	1796552473776375392	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/oboe-subbuild/oboe-populate-prefix/src/oboe-populate-stamp/oboe-populate-done	67cc8ca19e6cda8

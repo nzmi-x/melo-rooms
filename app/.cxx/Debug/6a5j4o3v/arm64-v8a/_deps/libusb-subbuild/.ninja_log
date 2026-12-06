@@ -1,0 +1,21 @@
+# ninja log v5
+0	12	1796552473823373719	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-mkdir	61c962b8021ed8c3
+0	12	1796552473823373719	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-mkdir	61c962b8021ed8c3
+12	815	1796552474626345130	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-download	591ae34120a8dab
+12	815	1796552474626345130	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-download	591ae34120a8dab
+815	819	1796552474630344987	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-update	3cca72de883b3c6
+815	819	1796552474630344987	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-update	3cca72de883b3c6
+819	823	1796552474634344845	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-patch	a4d5175cc5d9c5e8
+819	823	1796552474634344845	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-patch	a4d5175cc5d9c5e8
+823	827	1796552474638344702	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-configure	4b64e692398c3590
+823	827	1796552474638344702	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-configure	4b64e692398c3590
+827	831	1796552474642344560	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-build	8eab0ea9a44eae4a
+827	831	1796552474642344560	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-build	8eab0ea9a44eae4a
+831	836	1796552474647344382	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-install	d8c65c2ab2bf90fb
+831	836	1796552474647344382	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-install	d8c65c2ab2bf90fb
+836	839	1796552474651344239	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-test	aaa7312d7676a852
+836	839	1796552474651344239	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-test	aaa7312d7676a852
+839	844	1796552474656344061	CMakeFiles/libusb-populate-complete	ef024c2867f0e1a
+839	844	1796552474656344061	libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-done	ef024c2867f0e1a
+839	844	1796552474656344061	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/CMakeFiles/libusb-populate-complete	ef024c2867f0e1a
+839	844	1796552474656344061	/home/naz/Documents/melo-rooms/app/.cxx/Debug/6a5j4o3v/arm64-v8a/_deps/libusb-subbuild/libusb-populate-prefix/src/libusb-populate-stamp/libusb-populate-done	ef024c2867f0e1a
