@@ -34,6 +34,15 @@ data class TrackRef(
 @Serializable
 data class Member(val id: String = "", val name: String = "")
 
+/** The Discord bot's state in a room; absent from the snapshot (null in [StateMessage]) when the room has none. */
+@Serializable
+data class BotState(
+    val connected: Boolean = false,
+    val following: Boolean = false,
+    val volume: Int = 100,
+    val muted: Boolean = false,
+)
+
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @JsonClassDiscriminator("type")
@@ -52,6 +61,7 @@ data class StateMessage(
     val you: String? = null,
     /** The room's own name, when the server has one. */
     val name: String? = null,
+    val bot: BotState? = null,
 ) : ServerMessage
 
 @Serializable @SerialName("track")
@@ -122,6 +132,19 @@ data object ClaimHost : ClientMessage
 /** The host's answer to a knock. `once` is always sent: false means the friend is now always allowed. */
 @Serializable @SerialName("knockAnswer")
 data class KnockAnswer(val to: String, val allow: Boolean, val once: Boolean) : ClientMessage
+
+/** Host-only bot commands; anyone else is answered with `not_host`, a room without a bot with `no_bot`. */
+@Serializable @SerialName("bot.start")
+data object BotStart : ClientMessage
+
+@Serializable @SerialName("bot.stop")
+data object BotStop : ClientMessage
+
+@Serializable @SerialName("bot.volume")
+data class BotVolume(val percent: Int) : ClientMessage
+
+@Serializable @SerialName("bot.mute")
+data class BotMute(val muted: Boolean) : ClientMessage
 
 object RoomJson {
     val json = Json {

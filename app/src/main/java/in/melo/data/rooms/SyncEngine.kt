@@ -31,6 +31,7 @@ data class RoomState(
     val members: List<Member> = emptyList(),
     val you: String? = null,
     val roomName: String? = null,
+    val bot: BotState? = null,
     val lastError: ErrorMessage? = null,
 )
 

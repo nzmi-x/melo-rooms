@@ -14,7 +14,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -32,7 +35,13 @@ object RoomSessionHost {
     private val _ui = MutableStateFlow(RoomUiState())
     val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
 
+    private val _botFailures = MutableSharedFlow<BotFailure>(extraBufferCapacity = 8)
+    /** Refusals of bot commands, for a snackbar. */
+    val botFailures: SharedFlow<BotFailure> = _botFailures.asSharedFlow()
+
     private var engine: RoomPlaybackEngine? = null
+    private var botJob: Job? = null
+    private var volume: BotVolumeCoalescer? = null
     private var player: MediaControllerRoomPlayer? = null
     private var mirror: Job? = null
 
@@ -58,6 +67,8 @@ object RoomSessionHost {
         )
         engine = created
         mirror = scope.launch { created.ui.collect { _ui.value = it } }
+        botJob = scope.launch { created.botFailures.collect { _botFailures.tryEmit(it) } }
+        volume = BotVolumeCoalescer(scope, { created.transport(BotVolume(it)) })
         created.start()
     }
 
@@ -68,10 +79,18 @@ object RoomSessionHost {
     fun leave() {
         engine?.leave()
         mirror?.cancel(); mirror = null
+        botJob?.cancel(); botJob = null; volume = null
         engine = null
         runCatching { player?.close() }; player = null
         _ui.value = RoomUiState()
     }
+
+    /** Host-only on the server; a guest's attempt comes back through [botFailures]. */
+    fun botStart() { engine?.transport(BotStart) }
+    fun botStop() { engine?.transport(BotStop) }
+    fun botMute(muted: Boolean) { engine?.transport(BotMute(muted)) }
+    /** Call when the slider is released; rapid releases collapse into the last. */
+    fun botVolume(percent: Int) { volume?.submit(percent) }
 
     fun setNudge(ms: Long) { engine?.controller?.setNudge(ms) }
 

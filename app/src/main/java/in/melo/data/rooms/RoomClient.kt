@@ -81,6 +81,11 @@ class RoomClient(
     /** Every decoded server message, for listeners that care about events (knocks) rather than state. */
     val events: SharedFlow<ServerMessage> = _events.asSharedFlow()
 
+    private val _botFailures = MutableSharedFlow<BotFailure>(extraBufferCapacity = 8)
+    /** Refusals of bot commands (`not_host`, `no_bot`); they never become the room's error banner. */
+    val botFailures: SharedFlow<BotFailure> = _botFailures.asSharedFlow()
+
+    @Volatile private var botCommandAt: Long? = null
     @Volatile private var session: RoomSession? = null
     private var job: Job? = null
 
@@ -125,6 +130,7 @@ class RoomClient(
     /** Fire and forget; false when there is no open socket (commands are not queued across outages). */
     fun send(message: ClientMessage): Boolean {
         val s = session ?: return false
+        if (message is BotStart || message is BotStop || message is BotVolume || message is BotMute) botCommandAt = clock()
         scope.launch { runCatching { s.send(RoomJson.encode(message)) } }
         return true
     }
@@ -140,7 +146,7 @@ class RoomClient(
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
                     at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
-                    roomName = m.name ?: it.roomName,
+                    roomName = m.name ?: it.roomName, bot = m.bot,
                 )
             }
             is TrackMessage -> _state.update {
@@ -153,7 +159,10 @@ class RoomClient(
                 clockOffset.addSample(m.t0.toLong(), m.serverTime, clock())
                 if (clockOffset.sampleCount < ClockOffset.WINDOW) ping(s)
             }
-            is ErrorMessage -> _state.update { it.copy(lastError = m) }
+            is ErrorMessage -> {
+                val bot = BotFailure.classify(m, botCommandAt, clock())
+                if (bot != null) _botFailures.tryEmit(bot) else _state.update { it.copy(lastError = m) }
+            }
             is KnockMessage, is KnockResultMessage -> Unit // surfaced through [events]
         }
         // After the state is updated, so a listener reacting to an event reads the state it describes.

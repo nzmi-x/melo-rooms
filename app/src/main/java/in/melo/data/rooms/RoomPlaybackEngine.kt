@@ -63,6 +63,7 @@ class RoomPlaybackEngine(
 
     val controller = RoomController(scope, client, player, clock, initialNudgeMs, onNudgeChanged, syncEnabled = { ready })
     val ui: StateFlow<RoomUiState> get() = controller.ui
+    val botFailures get() = client.botFailures
 
     fun start() {
         if (eventJob?.isActive == true) return

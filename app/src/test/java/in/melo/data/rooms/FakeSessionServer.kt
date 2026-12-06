@@ -27,6 +27,10 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
     private var at = 0L
     private var hostId: String? = null
 
+    /** The room's bot; null until a host starts one. */
+    var bot: BotState? = null
+        set(value) { field = value; broadcastState() }
+
     val memberCount: Int get() = members.size
 
     private fun position(): Long = if (playing) positionMs + (now() - at) else positionMs
@@ -56,7 +60,7 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
 
     private fun stateFor(id: String) = StateMessage(
         queue = queue.toList(), index = index, playing = playing, positionMs = positionMs, at = at,
-        serverTime = now(), hostId = hostId, members = members.values.map { Member(it.id, it.name) }, you = id, name = roomName,
+        serverTime = now(), hostId = hostId, members = members.values.map { Member(it.id, it.name) }, you = id, name = roomName, bot = bot,
     )
 
     private fun Member(id: String, name: String) = `in`.melo.data.rooms.Member(id, name)
@@ -87,8 +91,14 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
             Resume -> hostOnly { playing = true; at = now(); broadcast(TimelineMessage(true, positionMs, at)) }
             is Seek -> hostOnly { positionMs = message.positionMs; at = now(); broadcast(TimelineMessage(playing, positionMs, at)) }
             is KnockAnswer -> Unit
+            BotStart -> hostOnly { bot = BotState(connected = true, following = true) }
+            BotStop -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(connected = false, following = false) }
+            is BotVolume -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(volume = message.percent) }
+            is BotMute -> hostOnly { if (bot == null) noBot(me) else bot = bot?.copy(muted = message.muted) }
         }
     }
+
+    private fun noBot(me: Member) { me.out.trySend(encode(ErrorMessage("no_bot", "this room has no bot"))) }
 
     private fun startTrack(i: Int) {
         if (i !in queue.indices) return

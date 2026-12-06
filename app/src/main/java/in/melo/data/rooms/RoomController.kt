@@ -54,6 +54,8 @@ data class RoomUiState(
     val skippedTitle: String? = null,
     /** Host only: the friend waiting to be let in, until it expires. */
     val knock: PendingKnock? = null,
+    /** The room's Discord bot, null when it has none. */
+    val bot: BotState? = null,
     val banner: RoomBanner = RoomBanner.None,
     val errorMessage: String? = null,
 )
@@ -182,6 +184,7 @@ class RoomController(
             index = room.index,
             skippedTitle = skippedTitle,
             knock = if (room.you != null && room.you == host) knocks.current(localNow) else null,
+            bot = room.bot,
             banner = when {
                 room.connected && room.lastError != null -> RoomBanner.ServerError
                 room.connected -> RoomBanner.None
