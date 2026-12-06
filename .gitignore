@@ -21,3 +21,4 @@ local.properties
 
 # Release output
 dist/
+app/.cxx/

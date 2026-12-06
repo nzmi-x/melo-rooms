@@ -1,3 +1,0 @@
-repository='external project URL'
-module='https://github.com/google/oboe/archive/refs/tags/1.11.0.tar.gz'
-tag='SHA256=0ccf2110640a2b4489f1c93a404f2978656b434d8c5dc9cb6258f9cc95c79b15'
