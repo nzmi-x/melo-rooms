@@ -52,6 +52,8 @@ object RoomSessionHost {
         val name = RoomIdentity.current(app) ?: return
         if (room.isEmpty()) return
         leave()
+        `in`.melo.data.settings.MixSettings.bind(app)
+        `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(true)
         val prefs = RoomPrefs.get(app)
         prefs.lastRoom = room
         val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
@@ -77,6 +79,7 @@ object RoomSessionHost {
         RoomEndpoint.create().onSuccess { join(context, it) }
 
     fun leave() {
+        if (engine != null) `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(false)
         engine?.leave()
         mirror?.cancel(); mirror = null
         botJob?.cancel(); botJob = null; volume = null

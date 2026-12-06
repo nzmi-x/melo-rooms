@@ -55,14 +55,30 @@ object MixSettings {
         }
         val store = SettingsStore.get(context.applicationContext)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        fun apply(s: `in`.melo.data.preferences.AppSettings) {
-            crossfadeSeconds.value = s.crossfadeSeconds.coerceIn(0, MAX_CROSSFADE_SECONDS)
-            smartFadeEnabled.value = s.automixEnabled
-            automixPerformanceMode.value = AutomixPerformanceMode.entries.firstOrNull { it.name == s.automixPerformance }
-                ?: AutomixPerformanceMode.BALANCED
-        }
-        apply(store.settings.value)
-        scope.launch { store.settings.drop(1).collect { apply(it) } }
+        applySettings(store.settings.value)
+        scope.launch { store.settings.drop(1).collect { applySettings(it) } }
+    }
+
+    /** True while a room is joined: the room owns timing, so the user's mix settings are held off, not changed. */
+    @Volatile private var roomOwnsTiming = false
+    @Volatile private var saved: `in`.melo.data.preferences.AppSettings? = null
+
+    /** Mirrors [s] into the live flows; crossfade and AutoMix read as off while a room is joined. */
+    fun applySettings(s: `in`.melo.data.preferences.AppSettings) {
+        saved = s
+        crossfadeSeconds.value = if (roomOwnsTiming) 0 else s.crossfadeSeconds.coerceIn(0, MAX_CROSSFADE_SECONDS)
+        smartFadeEnabled.value = !roomOwnsTiming && s.automixEnabled
+        automixPerformanceMode.value = AutomixPerformanceMode.entries.firstOrNull { it.name == s.automixPerformance }
+            ?: AutomixPerformanceMode.BALANCED
+    }
+
+    /**
+     * Joining a room turns crossfade and AutoMix off for the session; leaving restores what the user
+     * saved (their stored settings are never written). Bit-perfect already bypasses both, so it needs no case here.
+     */
+    fun setRoomOwnsTiming(on: Boolean) {
+        roomOwnsTiming = on
+        saved?.let(::applySettings)
     }
 
     const val MAX_CROSSFADE_SECONDS = 12
