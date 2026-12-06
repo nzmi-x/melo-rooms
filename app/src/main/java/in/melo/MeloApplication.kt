@@ -42,6 +42,7 @@ class MeloApplication : Application(), ImageLoaderFactory {
         `in`.melo.data.youtube.TrackMatcher.init(this)
         `in`.melo.data.youtube.YouTubeAccount.init(this)
         `in`.melo.data.youtube.innertubex.InnerTubeXResolver.init(this)
+        `in`.melo.data.addons.AddonPresets.seed(this)
     }
 
     /** Covers stay on disk whatever the CDN's cache headers say: they never change for a given address. */
