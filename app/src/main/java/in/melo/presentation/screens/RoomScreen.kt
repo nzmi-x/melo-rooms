@@ -71,6 +71,22 @@ fun RoomScreen(model: MeloModel, navController: NavHostController) {
             )
         }
 
+        ui.knock?.takeIf { ui.isHost }?.let { knock ->
+            MeloCard(modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.rooms_knock_text, knock.name), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MeloButton(stringResource(R.string.rooms_knock_allow_once), { RoomSessionHost.answerKnock(context, knock.userId, allow = true) },
+                            Modifier.weight(1f), size = MeloButtonSize.Medium)
+                        MeloButton(stringResource(R.string.rooms_knock_allow_always), { RoomSessionHost.answerKnock(context, knock.userId, allow = true, always = true) },
+                            Modifier.weight(1f), size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
+                        MeloButton(stringResource(R.string.rooms_knock_deny), { RoomSessionHost.answerKnock(context, knock.userId, allow = false) },
+                            Modifier.weight(1f), size = MeloButtonSize.Medium, style = MeloButtonStyle.Outlined)
+                    }
+                }
+            }
+        }
+
         if (!ui.joined) {
             SettingsSection(title = stringResource(R.string.rooms_join_title)) {
                 MeloCard(modifier = Modifier.fillMaxWidth()) {

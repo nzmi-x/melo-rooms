@@ -219,6 +219,7 @@ private fun SettingsOverview(model: MeloModel, navController: NavHostController)
         CategoryRow(stringResource(R.string.settings_category_playback_title), stringResource(R.string.settings_category_playback_subtitle), MeloIcons.MusicNote) { open("playback") }
         CategoryRow(stringResource(R.string.settings_storage_title), stringResource(R.string.settings_storage_subtitle), MeloIcons.Storage) { open("storage") }
         CategoryRow(stringResource(R.string.rooms_title), stringResource(R.string.rooms_subtitle), MeloIcons.Forum) { open("rooms") }
+        CategoryRow(stringResource(R.string.friends_title), stringResource(R.string.friends_subtitle), MeloIcons.Person) { open("friends") }
     }
     SettingsSection(title = stringResource(R.string.settings_group_look)) {
         CategoryRow(stringResource(R.string.settings_category_appearance_title), stringResource(R.string.settings_category_appearance_subtitle), MeloIcons.Palette) { open("appearance") }
@@ -342,6 +343,7 @@ fun SettingsCategoryScreen(model: MeloModel, navController: NavHostController, c
         "scrobbling" -> ScrobblingSettings(model, navController)
         "addons" -> AddonsSettings(model, navController)
         "rooms" -> RoomScreen(model, navController)
+        "friends" -> FriendsScreen(model, navController)
     }
 }
 
