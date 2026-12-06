@@ -39,10 +39,7 @@ class MediaControllerRoomPlayer(context: Context) : RoomMediaPlayer, AutoCloseab
     override fun load(track: ResolvedTrack, startMs: Long, play: Boolean) {
         val c = controller ?: return
         // The same item a normal queue entry becomes, so the service plays it down the add-on path.
-        val music = `in`.melo.data.Music(
-            id = track.mediaId, title = track.title, subtitle = track.artist, kind = `in`.melo.data.MusicKind.Track,
-            imageUrl = track.coverUrl, durationMs = track.durationMs.toInt(), album = track.album,
-        )
+        val music = RoomMedia.musicOf(track)
         c.setMediaItem(`in`.melo.playback.playableItem(app, music), startMs.coerceAtLeast(0))
         c.prepare()
         c.playWhenReady = play
@@ -53,4 +50,12 @@ class MediaControllerRoomPlayer(context: Context) : RoomMediaPlayer, AutoCloseab
     override fun currentMediaId(): String? = controller?.currentMediaItem?.mediaId
 
     override fun close() { MediaController.releaseFuture(future) }
+}
+
+/** How a resolved room track becomes the app's own track model, before [playableItem] builds the item. */
+object RoomMedia {
+    fun musicOf(track: ResolvedTrack) = `in`.melo.data.Music(
+        id = track.mediaId, title = track.title, subtitle = track.artist, kind = `in`.melo.data.MusicKind.Track,
+        imageUrl = track.coverUrl, durationMs = track.durationMs.toInt(), album = track.album,
+    )
 }

@@ -176,7 +176,14 @@ class RoomPlaybackEngine(
             if (room.queue.getOrNull(room.index)?.key != track.key) return@launch // the room moved on while resolving
             val now = clock()
             val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(now))
-            player.load(resolved, target, room.playing)
+            if (player.currentMediaId() == resolved.mediaId) {
+                // Already the loaded item (e.g. a transient empty snapshot cleared our key): a seek, not a
+                // new item, so scrobbling and presence, which follow item changes, see no second play.
+                player.seekToMs(target)
+                player.setPlaying(room.playing)
+            } else {
+                player.load(resolved, target, room.playing)
+            }
             controller.noteSeek(now)
             ready = true
             prefetchNext(room)
