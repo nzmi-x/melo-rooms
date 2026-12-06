@@ -21,7 +21,7 @@ data class DownloadedQuality(val format: String?, val bitDepth: Int?, val sample
  * Nothing here touches the network, the store or the download classes.
  */
 class LosslessDownloadPolicy(private val originUrl: String = AddonPresets.ORIGIN_URL) {
-    private fun isOrigin(addon: AddonConfig) =
+    fun isOrigin(addon: AddonConfig) =
         AddonClient.normalizeBase(addon.url).equals(AddonClient.normalizeBase(originUrl), ignoreCase = true)
 
     /** Usable add-ons in the order to ask: the origin first, the rest in the listener's order. */
