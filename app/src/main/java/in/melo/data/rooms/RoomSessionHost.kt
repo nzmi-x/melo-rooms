@@ -64,9 +64,10 @@ object RoomSessionHost {
         prefs.lastRoom = room
         val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
         player = roomPlayer
+        val identity = `in`.melo.data.friends.FriendsStore.get(app).identity
         val client = RoomClient(
             ioScope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
-            userId = `in`.melo.data.friends.FriendsStore.get(app).identity?.userId,
+            userId = identity?.userId, deviceToken = identity?.deviceToken,
         )
         val created = RoomPlaybackEngine(
             scope, client, roomPlayer ?: NoPlayer, AddonRoomTrackResolver(app),

@@ -39,7 +39,9 @@ object FriendsHost {
         Wired(
             api, FriendsRepository(api),
             JoinFlow(scope, api, awaitResult = { code ->
-                api.userId().getOrNull()?.let { awaitKnockResult(it, RoomIdentity.current(app).orEmpty(), code, prefs.clientId) }
+                // userId() registers the identity if there is none yet, so the store has the token after it.
+                api.userId().getOrNull()?.let { FriendsStore.get(app).identity }
+                    ?.let { awaitKnockResult(it, RoomIdentity.current(app).orEmpty(), code, prefs.clientId) }
             }),
         ).also { wired = it }
     }
@@ -48,9 +50,9 @@ object FriendsHost {
      * Waits on the room socket for the host's answer to this friend's knock. The socket is
      * closed again as soon as the answer (or the caller's timeout) arrives.
      */
-    suspend fun awaitKnockResult(userId: String, name: String, code: String, clientId: String): KnockResult? {
+    suspend fun awaitKnockResult(identity: Identity, name: String, code: String, clientId: String): KnockResult? {
         val own = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val client = RoomClient(own, RoomEndpoint.wsBase(), code, name, clientId, userId = userId)
+        val client = RoomClient(own, RoomEndpoint.wsBase(), code, name, clientId, userId = identity.userId, deviceToken = identity.deviceToken)
         val answer = CompletableDeferred<KnockResult>()
         own.launch(start = CoroutineStart.UNDISPATCHED) {
             val m = client.events.filterIsInstance<KnockResultMessage>().first { it.status != "pending" }

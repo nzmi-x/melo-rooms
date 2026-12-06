@@ -72,9 +72,14 @@ class RoomClient(
     private val clock: () -> Long = System::currentTimeMillis,
     /** The friends identity, sent as `user=` so the server can apply join policy. */
     private val userId: String? = null,
+    /** The proof for [userId] (the friends identity's device token); without it no `user` is sent at all. */
+    private val deviceToken: String? = null,
     /** Where refused frames and dropped sockets are reported; the default is the Android log. */
-    private val log: (String) -> Unit = { runCatching { android.util.Log.w("RoomClient", it) } },
+    log: (String) -> Unit = { runCatching { android.util.Log.w("RoomClient", it) } },
 ) {
+    /** Every log line passes through here, so a token can never reach a log (errors often quote the URL). */
+    private val say: (String) -> Unit = { log(redact(it)) }
+
     private val _state = MutableStateFlow(RoomState())
     val state: StateFlow<RoomState> = _state.asStateFlow()
     val clockOffset = ClockOffset()
@@ -91,10 +96,14 @@ class RoomClient(
     @Volatile private var session: RoomSession? = null
     private var job: Job? = null
 
-    /** The address every attempt dials; the client id never changes between attempts. */
+    /**
+     * The address every attempt dials, first connect and every reconnect alike (this is the only place it is built).
+     * `user` is sent only together with its `token`: the server rejects a bare user id as a bad device token.
+     */
     fun url(): String {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
-        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}${userId?.let { "&user=${enc(it)}" }.orEmpty()}"
+        val identity = if (!userId.isNullOrBlank() && !deviceToken.isNullOrBlank()) "&user=${enc(userId)}&token=${enc(deviceToken)}" else ""
+        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}$identity"
     }
 
     fun start() {
@@ -122,7 +131,7 @@ class RoomClient(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    log("socket ended: ${e.javaClass.simpleName}: ${e.message}")
+                    say("socket ended: ${e.javaClass.simpleName}: ${e.message}")
                     // Retried below; the UI sees connected = false.
                 } finally {
                     session = null
@@ -158,7 +167,7 @@ class RoomClient(
     private suspend fun handle(text: String, s: RoomSession) {
         val message = RoomJson.decodeResult(text).getOrElse {
             // Never ends the reading loop: this frame is skipped and the next one is read.
-            log("unreadable frame (${it.javaClass.simpleName}: ${it.message?.take(160)}): ${text.take(200)}")
+            say("unreadable frame (${it.javaClass.simpleName}: ${it.message?.take(160)}): ${text.take(200)}")
             return
         }
         when (val m = message) {
@@ -197,6 +206,11 @@ class RoomClient(
         /** The cadence of the keep-alive ping that also keeps refining the clock. */
         const val PING_INTERVAL_MS = 5_000L
         const val REFRESH_TIMEOUT_MS = 10_000L
+
+        private val TOKEN = Regex("""([?&](?:token|key)=)[^&\s"']*""")
+
+        /** [text] with the value of any `token=` / `key=` query parameter replaced. */
+        fun redact(text: String): String = TOKEN.replace(text) { it.groupValues[1] + "***" }
 
         fun newClientId(): String = UUID.randomUUID().toString()
 

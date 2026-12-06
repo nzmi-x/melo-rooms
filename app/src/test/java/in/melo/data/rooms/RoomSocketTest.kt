@@ -54,7 +54,7 @@ class RoomSocketTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val port = server.engine.resolvedConnectors().first().port
-            val client = RoomClient(scope, "ws://127.0.0.1:$port", "ROOM", "naz", "id-1", userId = "u-9")
+            val client = RoomClient(scope, "ws://127.0.0.1:$port", "ROOM", "naz", "id-1", userId = "u-9", deviceToken = "tok-9")
             client.start()
             withTimeout(10_000) { while (client.state.value.roomName == null || client.clockOffset.sampleCount == 0) delay(20) }
             val s = client.state.value
@@ -63,7 +63,7 @@ class RoomSocketTest {
             assertEquals("q:1", s.queue.single().key)
             assertEquals("naz", s.members.single().name)
             assertTrue(received.first().contains("\"hello\"") && received.first().contains("naz"))
-            assertTrue(queries.single().contains("room=ROOM") && queries.single().contains("client=id-1") && queries.single().contains("user=u-9"))
+            assertTrue(queries.single().contains("room=ROOM") && queries.single().contains("client=id-1") && queries.single().contains("user=u-9") && queries.single().contains("token=tok-9"))
         } finally {
             scope.cancel()
             server.stop(100, 500)
