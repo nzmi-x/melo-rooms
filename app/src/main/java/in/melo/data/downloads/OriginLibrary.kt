@@ -87,10 +87,11 @@ class CacheFileReplacer(private val context: Context, private val client: Origin
 /** What the "Refresh lossless" button runs. */
 @UnstableApi
 object LosslessRefreshRunner {
-    suspend fun run(context: Context): RefreshReport {
+    /** Null when no origin add-on is set up. */
+    suspend fun run(context: Context): RefreshReport? {
         val policy = LosslessDownloadPolicy()
         val origin = AddonStore.get(context).addons.value.firstOrNull(policy::isOrigin)
-            ?: return RefreshReport()
+            ?: return null
         val client = OriginLibraryClient(origin.url)
         return LosslessRefresher(
             store = DownloadQualities.get(context),

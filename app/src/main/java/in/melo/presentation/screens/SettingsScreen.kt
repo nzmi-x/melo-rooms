@@ -218,6 +218,7 @@ private fun SettingsOverview(model: MeloModel, navController: NavHostController)
     SettingsSection(title = stringResource(R.string.settings_group_listening)) {
         CategoryRow(stringResource(R.string.settings_category_playback_title), stringResource(R.string.settings_category_playback_subtitle), MeloIcons.MusicNote) { open("playback") }
         CategoryRow(stringResource(R.string.settings_storage_title), stringResource(R.string.settings_storage_subtitle), MeloIcons.Storage) { open("storage") }
+        CategoryRow(stringResource(R.string.rooms_title), stringResource(R.string.rooms_subtitle), MeloIcons.Forum) { open("rooms") }
     }
     SettingsSection(title = stringResource(R.string.settings_group_look)) {
         CategoryRow(stringResource(R.string.settings_category_appearance_title), stringResource(R.string.settings_category_appearance_subtitle), MeloIcons.Palette) { open("appearance") }
@@ -340,6 +341,7 @@ fun SettingsCategoryScreen(model: MeloModel, navController: NavHostController, c
         "discord" -> DiscordSettings(model, navController)
         "scrobbling" -> ScrobblingSettings(model, navController)
         "addons" -> AddonsSettings(model, navController)
+        "rooms" -> RoomScreen(model, navController)
     }
 }
 
@@ -771,6 +773,7 @@ private fun StorageSettings(model: MeloModel, navController: NavHostController) 
                 onPrimaryAction = { confirmClearDownloads = true },
                 enabled = downloads.isNotEmpty(),
             )
+            RefreshLosslessItem()
             val rungs = `in`.melo.data.AudioQuality.DownloadRungs.associate { rung ->
                 rung.key to stringResource(
                     when (rung) {
@@ -1497,5 +1500,37 @@ private fun TransitionSettings(model: MeloModel) {
             `in`.melo.playback.smart.AutomixModels.delete()
         },
         onDismiss = { confirmDeleteModel = false },
+    )
+}
+
+/** Settings > Downloads > Refresh lossless: asks the origin to upgrade downloads flagged as not lossless. */
+@Composable
+private fun RefreshLosslessItem() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val idle = stringResource(R.string.downloads_refresh_lossless_subtitle)
+    val busy = stringResource(R.string.downloads_refresh_running)
+    val noOrigin = stringResource(R.string.downloads_refresh_no_origin)
+    val lowSpace = stringResource(R.string.downloads_refresh_low_space)
+    ActionSettingsItem(
+        title = stringResource(R.string.downloads_refresh_lossless),
+        subtitle = if (running) busy else result ?: idle,
+        icon = { Icon(MeloIcons.Refresh, null, tint = MaterialTheme.colorScheme.secondary) },
+        primaryActionLabel = stringResource(R.string.downloads_refresh_lossless),
+        onPrimaryAction = {
+            running = true
+            scope.launch {
+                val report = runCatching { `in`.melo.data.downloads.LosslessRefreshRunner.run(context) }.getOrNull()
+                result = when {
+                    report == null -> noOrigin
+                    report.lowSpace -> lowSpace
+                    else -> context.getString(R.string.downloads_refresh_result, report.upgraded, report.stillLossy)
+                }
+                running = false
+            }
+        },
+        enabled = !running,
     )
 }

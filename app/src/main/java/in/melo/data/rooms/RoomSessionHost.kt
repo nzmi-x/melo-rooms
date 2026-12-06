@@ -1,0 +1,82 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.data.rooms
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps the one room the listener is in alive across screens: the screen only reads
+ * [ui] and calls these functions. Nothing here throws.
+ */
+object RoomSessionHost {
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e ->
+            android.util.Log.w("RoomSessionHost", "room task failed", e)
+        },
+    )
+    private val _ui = MutableStateFlow(RoomUiState())
+    val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
+
+    private var controller: RoomController? = null
+    private var player: MediaControllerRoomPlayer? = null
+    private var mirror: Job? = null
+
+    fun join(context: Context, code: String, name: String) {
+        val room = code.trim().uppercase()
+        if (room.isEmpty()) return
+        leave()
+        val app = context.applicationContext
+        val prefs = RoomPrefs.get(app)
+        prefs.lastRoom = room
+        if (name.isNotBlank()) prefs.displayName = name.trim()
+        val roomPlayer = runCatching { MediaControllerRoomPlayer(app) }.getOrNull()
+        player = roomPlayer
+        val client = RoomClient(scope, RoomEndpoint.wsBase(), room, prefs.displayName, prefs.clientId)
+        val created = RoomController(
+            scope, client, roomPlayer ?: NoPlayer,
+            initialNudgeMs = prefs.nudgeMs(room),
+            onNudgeChanged = { prefs.setNudgeMs(room, it) },
+        )
+        controller = created
+        mirror = scope.launch { created.ui.collect { _ui.value = it } }
+        created.start()
+    }
+
+    /** Creates a room on the server and joins it. */
+    suspend fun create(context: Context, name: String): Result<String> =
+        RoomEndpoint.create().onSuccess { join(context, it, name) }
+
+    fun leave() {
+        controller?.leave()
+        mirror?.cancel(); mirror = null
+        controller = null
+        runCatching { player?.close() }; player = null
+        _ui.value = RoomUiState()
+    }
+
+    fun setNudge(ms: Long) { controller?.setNudge(ms) }
+
+    fun send(message: ClientMessage) { controller?.send(message) }
+
+    private object NoPlayer : RoomPlayer {
+        override fun currentPositionMs(): Long? = null
+        override fun isBuffering(): Boolean = false
+        override fun seekToMs(positionMs: Long) = Unit
+        override fun setSpeed(speed: Float) = Unit
+    }
+}
