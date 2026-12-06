@@ -77,7 +77,7 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
                 if (hostId == null) hostId = id
                 broadcastState()
             }
-            is Ping -> me.out.trySend(encode(PongMessage(message.t0, now())))
+            is Ping -> me.out.trySend(encode(PongMessage(message.t0.toDouble(), now())))
             ClaimHost -> if (hostId == null) { hostId = id; broadcastState() }
             is QueueAdd -> hostOnly { queue += message.tracks; broadcast(QueueMessage(queue.toList())) }
             is QueueRemove -> hostOnly { queue.removeAt(message.index); broadcast(QueueMessage(queue.toList())) }

@@ -150,7 +150,7 @@ class RoomClient(
             is TimelineMessage -> _state.update { it.copy(playing = m.playing, positionMs = m.positionMs, at = m.at) }
             is QueueMessage -> _state.update { it.copy(queue = m.queue, index = it.index.coerceAtMost(m.queue.lastIndex)) }
             is PongMessage -> {
-                clockOffset.addSample(m.t0, m.serverTime, clock())
+                clockOffset.addSample(m.t0.toLong(), m.serverTime, clock())
                 if (clockOffset.sampleCount < ClockOffset.WINDOW) ping(s)
             }
             is ErrorMessage -> _state.update { it.copy(lastError = m) }

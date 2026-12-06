@@ -79,6 +79,8 @@ class RoomClientTest {
             RoomJson.encode(QueueAdd(listOf(TrackRef("k", 9, title = "T")))),
         )
         assertTrue(RoomJson.decode("""{"type":"pong","t0":1,"serverTime":2}""") is PongMessage)
+        // The deployed server echoes t0 as a float; seen in the live-server run.
+        assertEquals(1796573487461L, (RoomJson.decode("""{"type":"pong","t0":1796573487461.0,"serverTime":1796573487471}""") as PongMessage).t0.toLong())
         assertNull(RoomJson.decode("""{"type":"nope"}"""))
     }
 }

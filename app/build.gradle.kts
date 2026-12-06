@@ -95,6 +95,10 @@ android {
             // depends on the framework, wrong for android.util.Log, which the bit-perfect output
             // calls on every decision: its tests would fail on the logging, not the logic.
             isReturnDefaultValues = true
+            // Opt-in live-server test: -Dlisten.it=1 or LISTEN_IT=1 reaches the test JVM (Gradle does not forward -D itself).
+            all { test ->
+                (System.getProperty("listen.it") ?: System.getenv("LISTEN_IT"))?.let { test.systemProperty("listen.it", it) }
+            }
         }
     }
     if (releaseSigningFile.isFile) {

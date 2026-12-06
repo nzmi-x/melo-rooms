@@ -64,7 +64,11 @@ data class TimelineMessage(val playing: Boolean, val positionMs: Long, val at: L
 data class QueueMessage(val queue: List<TrackRef> = emptyList()) : ServerMessage
 
 @Serializable @SerialName("pong")
-data class PongMessage(val t0: Long, val serverTime: Long) : ServerMessage
+data class PongMessage(
+    /** The server echoes our `t0` as a float (`1796573487461.0`), so it is read as one. */
+    val t0: Double,
+    val serverTime: Long,
+) : ServerMessage
 
 @Serializable @SerialName("error")
 data class ErrorMessage(val code: String = "", val message: String = "") : ServerMessage
