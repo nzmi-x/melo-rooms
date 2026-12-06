@@ -64,7 +64,7 @@ fun AppNavigation(
             AppSettings.TAB_SEARCH -> Screen.Search.route
             AppSettings.TAB_EXPLORE -> Screen.Explore.route
             AppSettings.TAB_LIBRARY -> Screen.Library.route
-            AppSettings.TAB_PODCASTS -> Screen.Podcasts.route
+            AppSettings.TAB_LISTEN -> Screen.Listen.route
             else -> Screen.Home.route
         },
         enterTransition = { transitions.enter(initialState.destination.route, targetState.destination.route) },
@@ -76,6 +76,8 @@ fun AppNavigation(
         composable(Screen.Explore.route) { YouTubeExploreScreen(model, navController, paddingValues) }
         composable(Screen.Search.route) { SearchScreen(model, navController, paddingValues, onSearchBarActiveChange) }
         composable(Screen.Library.route) { LibraryScreen(model, navController, paddingValues) }
+        composable(Screen.Listen.route) { `in`.melo.presentation.screens.ListenScreen(model, navController, paddingValues) }
+        // The Podcasts page is no longer on the bar; it stays here, out of reach, until it is wanted back.
         composable(Screen.Podcasts.route) {
             // With podcasts off, the tab is the audiobooks on their own.
             val spoken by model.ui.settings.collectAsStateWithLifecycle()

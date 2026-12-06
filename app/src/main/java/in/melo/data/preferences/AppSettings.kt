@@ -285,8 +285,14 @@ data class AppSettings(
         const val TAB_EXPLORE = "explore"
         const val TAB_SEARCH = "search"
         const val TAB_LIBRARY = "library"
+        /** The Podcasts tab's old id: saved bars that still hold it now hold [TAB_LISTEN], in the same place. */
         const val TAB_PODCASTS = "podcasts"
-        val ALL_NAV_TABS = listOf(TAB_HOME, TAB_SEARCH, TAB_LIBRARY, TAB_PODCASTS, TAB_EXPLORE)
+        const val TAB_LISTEN = "listen"
+        val ALL_NAV_TABS = listOf(TAB_HOME, TAB_SEARCH, TAB_LIBRARY, TAB_LISTEN, TAB_EXPLORE)
+
+        /** Reads a saved tab id or comma list, mapping the old Podcasts tab to Listen. */
+        internal fun migrateTabs(saved: String): String =
+            saved.split(',').joinToString(",") { it.trim().let { tab -> if (tab == TAB_PODCASTS) TAB_LISTEN else tab } }
         val DEFAULT_NAV_TAB_ORDER = ALL_NAV_TABS.joinToString(",")
         /** Tabs that always stay on the bar: Settings and the library are reached from them. */
         val FIXED_NAV_TABS = setOf(TAB_HOME, TAB_LIBRARY)
@@ -349,9 +355,9 @@ data class AppSettings(
                 // Before there were several providers, one switch turned LRCLIB off; keep that choice as "none".
                 lyricsProviders = if (json.has("lyricsProviders")) json.optString("lyricsProviders")
                     else if (json.optBoolean("lyricsFallback", true)) d.lyricsProviders else "",
-                defaultTab = json.optString("defaultTab", d.defaultTab),
-                navTabOrder = json.optString("navTabOrder", d.navTabOrder),
-                hiddenNavTabs = json.optString("hiddenNavTabs", d.hiddenNavTabs),
+                defaultTab = migrateTabs(json.optString("defaultTab", d.defaultTab)),
+                navTabOrder = migrateTabs(json.optString("navTabOrder", d.navTabOrder)),
+                hiddenNavTabs = migrateTabs(json.optString("hiddenNavTabs", d.hiddenNavTabs)),
                 podcastsEnabled = json.optBoolean("podcastsEnabled", d.podcastsEnabled),
                 audiobooksEnabled = json.optBoolean("audiobooksEnabled", d.audiobooksEnabled),
                 keepPlayingInBackground = json.optBoolean("keepPlayingInBackground", d.keepPlayingInBackground),
@@ -489,9 +495,9 @@ fun AppSettings.navTabOrderList(): List<String> {
     return chosen + AppSettings.ALL_NAV_TABS.filterNot { it in chosen }
 }
 
-/** Whether [tab] can be on the bar at all: the spoken-word tab goes when it would hold nothing. */
+/** Whether [tab] can be on the bar at all: the old "podcasts" switch now switches the Listen tab. */
 fun AppSettings.navTabAvailable(tab: String): Boolean =
-    tab != AppSettings.TAB_PODCASTS || podcastsEnabled || audiobooksEnabled
+    tab != AppSettings.TAB_LISTEN || podcastsEnabled
 
 /** Whether [tab] is switched on for the bar. */
 fun AppSettings.navTabShown(tab: String): Boolean =

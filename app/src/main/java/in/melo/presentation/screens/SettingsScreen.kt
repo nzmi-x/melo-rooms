@@ -218,8 +218,6 @@ private fun SettingsOverview(model: MeloModel, navController: NavHostController)
     SettingsSection(title = stringResource(R.string.settings_group_listening)) {
         CategoryRow(stringResource(R.string.settings_category_playback_title), stringResource(R.string.settings_category_playback_subtitle), MeloIcons.MusicNote) { open("playback") }
         CategoryRow(stringResource(R.string.settings_storage_title), stringResource(R.string.settings_storage_subtitle), MeloIcons.Storage) { open("storage") }
-        CategoryRow(stringResource(R.string.rooms_title), stringResource(R.string.rooms_subtitle), MeloIcons.Forum) { open("rooms") }
-        CategoryRow(stringResource(R.string.friends_title), stringResource(R.string.friends_subtitle), MeloIcons.Person) { open("friends") }
     }
     SettingsSection(title = stringResource(R.string.settings_group_look)) {
         CategoryRow(stringResource(R.string.settings_category_appearance_title), stringResource(R.string.settings_category_appearance_subtitle), MeloIcons.Palette) { open("appearance") }
@@ -342,8 +340,6 @@ fun SettingsCategoryScreen(model: MeloModel, navController: NavHostController, c
         "discord" -> DiscordSettings(model, navController)
         "scrobbling" -> ScrobblingSettings(model, navController)
         "addons" -> AddonsSettings(model, navController)
-        "rooms" -> RoomScreen(model, navController)
-        "friends" -> FriendsScreen(model, navController)
     }
 }
 
@@ -640,7 +636,7 @@ private fun navTabIcon(tab: String): Int = when (tab) {
     AppSettings.TAB_EXPLORE -> R.drawable.ic_explore_24
     AppSettings.TAB_SEARCH -> R.drawable.rounded_search_24
     AppSettings.TAB_LIBRARY -> R.drawable.rounded_library_music_24
-    AppSettings.TAB_PODCASTS -> R.drawable.rounded_headphones_24
+    AppSettings.TAB_LISTEN -> R.drawable.rounded_headphones_24
     else -> R.drawable.rounded_home_24
 }
 
@@ -654,7 +650,7 @@ private fun BehaviorSettings(model: MeloModel, navController: NavHostController)
         AppSettings.TAB_EXPLORE to stringResource(R.string.nav_bar_explore),
         AppSettings.TAB_SEARCH to stringResource(R.string.nav_bar_search),
         AppSettings.TAB_LIBRARY to stringResource(R.string.nav_bar_library),
-        AppSettings.TAB_PODCASTS to stringResource(if (s.podcastsEnabled) R.string.nav_bar_podcasts else R.string.audiobooks_title),
+        AppSettings.TAB_LISTEN to stringResource(R.string.nav_bar_listen),
     )
     SettingsScaffold(stringResource(R.string.settings_category_behavior_title), navController) {
         SettingsSection(title = null) {
@@ -700,7 +696,7 @@ private fun BehaviorSettings(model: MeloModel, navController: NavHostController)
             }
         }
         SettingsSection(title = stringResource(R.string.settings_section_spoken_word)) {
-            SwitchSettingItem(stringResource(R.string.nav_bar_podcasts), stringResource(R.string.settings_podcasts_subtitle), s.podcastsEnabled, { v -> update { it.copy(podcastsEnabled = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_headphones_24), null, tint = MaterialTheme.colorScheme.secondary) })
+            SwitchSettingItem(stringResource(R.string.nav_bar_listen), stringResource(R.string.settings_listen_tab_subtitle), s.podcastsEnabled, { v -> update { it.copy(podcastsEnabled = v) } }, leadingIcon = { Icon(meloPainter(R.drawable.rounded_headphones_24), null, tint = MaterialTheme.colorScheme.secondary) })
             SwitchSettingItem(stringResource(R.string.audiobooks_title), stringResource(R.string.settings_audiobooks_subtitle), s.audiobooksEnabled, { v -> update { it.copy(audiobooksEnabled = v) } }, leadingIcon = { Icon(MeloIcons.LibraryMusic, null, tint = MaterialTheme.colorScheme.secondary) })
         }
         SettingsSection(title = stringResource(R.string.settings_section_track_swipes)) {

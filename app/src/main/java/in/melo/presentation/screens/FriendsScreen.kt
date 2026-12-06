@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,9 +59,13 @@ import `in`.melo.ui.glass.MeloAlertDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Friends: who is around, what they are listening to, and whether they may walk into your room. */
+/**
+ * The Friends half of the Listen tab: who is around, what they are listening to, and whether they
+ * may walk into your room. [ensureName] runs its action once the listener has a display name;
+ * [onJoined] runs when a friend's room has let this phone in.
+ */
 @Composable
-fun FriendsScreen(model: MeloModel, navController: NavHostController) {
+fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onJoined: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wired = remember { FriendsHost.get(context) }
@@ -71,7 +76,9 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
     var inviting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Friend?>(null) }
 
-    LaunchedEffect(Unit) { while (true) { repo.refresh(); delay(15_000) } }
+    // Friends need an identity, which needs a name: nothing is asked of the server before there is one.
+    val name = `in`.melo.data.rooms.RoomIdentity.current(context)
+    LaunchedEffect(name) { if (name != null) while (true) { repo.refresh(); delay(15_000) } }
 
     val notAllowed = stringResource(R.string.friends_not_allowed)
     val timedOut = stringResource(R.string.friends_join_timed_out)
@@ -81,7 +88,7 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
             is JoinState.Admitted -> {
                 RoomSessionHost.join(context, s.roomCode)
                 wired.join.dismiss()
-                navController.navigateSafely(Screen.SettingsCategory.createRoute("rooms"))
+                onJoined()
             }
             JoinState.Denied -> { Toast.makeText(context, notAllowed, Toast.LENGTH_SHORT).show(); wired.join.dismiss() }
             JoinState.TimedOut -> { Toast.makeText(context, timedOut, Toast.LENGTH_SHORT).show(); wired.join.dismiss() }
@@ -90,25 +97,29 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
         }
     }
 
-    SettingsScaffold(stringResource(R.string.friends_title), navController) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            MeloButton(stringResource(R.string.friends_add), { repo.clearInvite(); adding = true },
-                Modifier.weight(1f), size = MeloButtonSize.Medium)
-            MeloButton(stringResource(R.string.friends_invite), { inviting = true; scope.launch { repo.createInvite() } },
-                Modifier.weight(1f), size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
-        }
-        if (ui.error) Text(stringResource(R.string.friends_error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        if (ui.loaded && ui.friends.isEmpty() && !ui.error) {
-            Text(stringResource(R.string.friends_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        ui.friends.forEach { friend ->
-            FriendRow(
-                friend,
-                onJoin = { friend.listening?.let { wired.join.join(it.roomCode) } },
-                onPolicy = { policy -> scope.launch { repo.setPolicy(friend.userId, policy) } },
-                onRemove = { removing = friend },
-            )
-        }
+    if (name == null) {
+        MeloButton(stringResource(R.string.listen_set_name), { ensureName {} }, Modifier.fillMaxWidth(), style = MeloButtonStyle.Tonal)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        MeloButton(stringResource(R.string.friends_add), { ensureName { repo.clearInvite(); adding = true } },
+            Modifier.weight(1f), size = MeloButtonSize.Medium)
+        MeloButton(stringResource(R.string.friends_invite), { ensureName { inviting = true; scope.launch { repo.createInvite() } } },
+            Modifier.weight(1f), size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
+    }
+    if (ui.error) Text(
+        stringResource(R.string.friends_error_detail, ui.errorDetail ?: stringResource(R.string.friends_error)),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+    )
+    if (ui.loaded && ui.friends.isEmpty() && !ui.error) {
+        Text(stringResource(R.string.friends_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    ui.friends.forEach { friend ->
+        FriendRow(
+            friend,
+            onJoin = { friend.listening?.let { listening -> ensureName { wired.join.join(listening.roomCode) } } },
+            onPolicy = { policy -> scope.launch { repo.setPolicy(friend.userId, policy) } },
+            onRemove = { removing = friend },
+        )
     }
 
     if (adding) {
@@ -120,7 +131,7 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeloTextField(code, { code = it.trim().uppercase() }, Modifier.fillMaxWidth(),
                         placeholder = { Text(stringResource(R.string.friends_add_hint)) })
-                    if (ui.addFailed) Text(stringResource(R.string.friends_add_failed), color = MaterialTheme.colorScheme.error,
+                    if (ui.addFailed) Text(ui.addError ?: stringResource(R.string.friends_add_failed), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -145,7 +156,7 @@ fun FriendsScreen(model: MeloModel, navController: NavHostController) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.friends_invite_code_label), style = MaterialTheme.typography.bodySmall)
                     Text(
-                        ui.inviteCode ?: if (ui.inviteFailed) stringResource(R.string.friends_invite_failed) else "…",
+                        ui.inviteCode ?: if (ui.inviteFailed) ui.inviteError ?: stringResource(R.string.friends_invite_failed) else "…",
                         style = MaterialTheme.typography.headlineSmall,
                     )
                 }

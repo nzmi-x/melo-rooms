@@ -698,4 +698,15 @@
     <string name="rooms_knock_allow_once">Consenti una volta</string>
     <string name="rooms_knock_allow_always">Consenti sempre</string>
     <string name="rooms_knock_deny">Rifiuta</string>
+    <string name="nav_bar_listen">Ascolta</string>
+    <string name="settings_listen_tab_subtitle">Stanze e amici, per ascoltare insieme</string>
+    <string name="listen_tab_rooms">Stanze</string>
+    <string name="listen_name_title">Come devono chiamarti gli amici?</string>
+    <string name="listen_name_text">Questo nome è visibile alle persone nelle tue stanze e ai tuoi amici.</string>
+    <string name="listen_name_hint">Nome visualizzato</string>
+    <string name="listen_name_confirm">Continua</string>
+    <string name="listen_set_name">Imposta un nome visualizzato</string>
+    <string name="friends_error_detail">Amici: %1$s</string>
+    <string name="rooms_queue">Coda</string>
+    <string name="rooms_skipped">«%1$s» saltato: nessuno dei tuoi add-on lo ha</string>
 </resources>

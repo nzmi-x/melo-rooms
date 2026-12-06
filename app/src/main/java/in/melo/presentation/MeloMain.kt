@@ -170,11 +170,7 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
                 AppSettings.TAB_EXPLORE -> BottomNavItem("Explore", R.string.nav_bar_explore, R.drawable.ic_explore_24, R.drawable.ic_explore_24, Screen.Explore)
                 AppSettings.TAB_SEARCH -> BottomNavItem("Search", R.string.nav_bar_search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search)
                 AppSettings.TAB_LIBRARY -> BottomNavItem("Library", R.string.nav_bar_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
-                AppSettings.TAB_PODCASTS -> if (settings.podcastsEnabled) {
-                    BottomNavItem("Podcasts", R.string.nav_bar_podcasts, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
-                } else {
-                    BottomNavItem("Audiobooks", R.string.audiobooks_title, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Podcasts)
-                }
+                AppSettings.TAB_LISTEN -> BottomNavItem("Listen", R.string.nav_bar_listen, R.drawable.rounded_headphones_24, R.drawable.rounded_headphones_24, Screen.Listen)
                 else -> BottomNavItem("Home", R.string.nav_bar_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home)
             }
         }.toPersistentList()

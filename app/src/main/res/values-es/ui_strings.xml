@@ -698,4 +698,15 @@
     <string name="rooms_knock_allow_once">Permitir una vez</string>
     <string name="rooms_knock_allow_always">Permitir siempre</string>
     <string name="rooms_knock_deny">Denegar</string>
+    <string name="nav_bar_listen">Escuchar</string>
+    <string name="settings_listen_tab_subtitle">Salas y amigos, para escuchar juntos</string>
+    <string name="listen_tab_rooms">Salas</string>
+    <string name="listen_name_title">¿Cómo quieres que te llamen tus amigos?</string>
+    <string name="listen_name_text">Este nombre lo ven las personas de tus salas y tus amigos.</string>
+    <string name="listen_name_hint">Nombre visible</string>
+    <string name="listen_name_confirm">Continuar</string>
+    <string name="listen_set_name">Elegir un nombre visible</string>
+    <string name="friends_error_detail">Amigos: %1$s</string>
+    <string name="rooms_queue">Cola</string>
+    <string name="rooms_skipped">Se omitió «%1$s»: ninguno de tus complementos lo tiene</string>
 </resources>

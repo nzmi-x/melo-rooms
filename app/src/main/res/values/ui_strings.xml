@@ -697,4 +697,15 @@
     <string name="rooms_knock_allow_once">Allow once</string>
     <string name="rooms_knock_allow_always">Always allow</string>
     <string name="rooms_knock_deny">Deny</string>
+    <string name="nav_bar_listen">Listen</string>
+    <string name="settings_listen_tab_subtitle">Rooms and friends, for listening together</string>
+    <string name="listen_tab_rooms">Rooms</string>
+    <string name="listen_name_title">What should friends call you?</string>
+    <string name="listen_name_text">This name is shown to people in your rooms and to your friends.</string>
+    <string name="listen_name_hint">Display name</string>
+    <string name="listen_name_confirm">Continue</string>
+    <string name="listen_set_name">Set a display name</string>
+    <string name="friends_error_detail">Friends: %1$s</string>
+    <string name="rooms_queue">Queue</string>
+    <string name="rooms_skipped">Skipped “%1$s”: none of your add-ons has it</string>
 </resources>

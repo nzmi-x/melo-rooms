@@ -698,4 +698,15 @@
     <string name="rooms_knock_allow_once">Permitir uma vez</string>
     <string name="rooms_knock_allow_always">Sempre permitir</string>
     <string name="rooms_knock_deny">Negar</string>
+    <string name="nav_bar_listen">Ouvir</string>
+    <string name="settings_listen_tab_subtitle">Salas e amigos, para ouvir junto</string>
+    <string name="listen_tab_rooms">Salas</string>
+    <string name="listen_name_title">Como seus amigos devem chamar você?</string>
+    <string name="listen_name_text">Esse nome aparece para as pessoas nas suas salas e para seus amigos.</string>
+    <string name="listen_name_hint">Nome de exibição</string>
+    <string name="listen_name_confirm">Continuar</string>
+    <string name="listen_set_name">Definir um nome de exibição</string>
+    <string name="friends_error_detail">Amigos: %1$s</string>
+    <string name="rooms_queue">Fila</string>
+    <string name="rooms_skipped">“%1$s” ignorada: nenhum dos seus add-ons tem</string>
 </resources>
