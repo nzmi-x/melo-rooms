@@ -35,6 +35,7 @@ import `in`.melo.data.addons.AddonMatcher
 import `in`.melo.data.addons.AddonResolver
 import `in`.melo.data.addons.AddonUris
 import `in`.melo.data.addons.ResolvedStream
+import `in`.melo.data.downloads.pickSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
@@ -266,6 +267,7 @@ object DownloadCenter {
                 DownloadRequest.Builder(track.id, uri).setCustomCacheKey(YouTubeUris.cacheKey(track.id, ceiling))
                     .setData(encodePins(listOf(track)).toByteArray()).build()
             }
+            recordQuality(context, track.id, addonFile, request.customCacheKey)
             // A user can cancel a collection while it is being prepared.
             if (records.values.any { record -> record.tracks.any { it.id == track.id } }) {
                 current.addDownload(request)
@@ -275,6 +277,23 @@ object DownloadCenter {
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             if (NetworkMonitor.online.value) { failed.add(track.id); failures.remove(track.id)?.invoke() }
+        }
+    }
+
+    /** Stores what this download is, and flags it for "Refresh lossless" unless it is true lossless. */
+    private fun recordQuality(context: Context, trackId: String, addonFile: ResolvedStream?, cacheKey: String?) {
+        runCatching {
+            val policy = `in`.melo.data.downloads.LosslessDownloadPolicy()
+            val quality = addonFile?.let { `in`.melo.data.downloads.qualityOf(it) }
+                ?: `in`.melo.data.downloads.DownloadedQuality(null, null, null)
+            `in`.melo.data.downloads.DownloadQualities.get(context).put(
+                trackId,
+                `in`.melo.data.downloads.DownloadQualityRecord(
+                    addonId = addonFile?.addonId, addonKey = addonFile?.trackId, cacheKey = cacheKey,
+                    format = quality.format, bitDepth = quality.bitDepth, sampleRateHz = quality.sampleRateHz,
+                    upgradeable = policy.isUpgradeable(quality),
+                ),
+            )
         }
     }
 
@@ -294,7 +313,12 @@ object DownloadCenter {
             durationSec = (track.durationMs / 1000).takeIf { it > 0 },
             album = track.album.ifBlank { null },
         )
-        return runCatching { withContext(Dispatchers.IO) { AddonResolver.directStream(track.id, target, forDownload = true) } }
+        // Listen Together: the origin is asked first, then each next add-on, as the policy orders them.
+        return runCatching {
+            `in`.melo.data.downloads.LosslessDownloadPolicy().pickSource(AddonResolver.downloadAddons()) { addon ->
+                withContext(Dispatchers.IO) { AddonResolver.directStream(track.id, target, forDownload = true, only = addon) }
+            }?.result
+        }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
     }
@@ -323,11 +347,15 @@ object DownloadCenter {
         save()
         val kept = records.values.flatMap { it.tracks }.mapTo(hashSetOf()) { it.id }
         preparation?.takeIf { it.first !in kept }?.second?.cancel()
-        candidates.filterNot { it in kept }.forEach { manager?.removeDownload(it); failed.remove(it); failures.remove(it) }
+        candidates.filterNot { it in kept }.forEach {
+            manager?.removeDownload(it); failed.remove(it); failures.remove(it)
+            app?.let { context -> runCatching { `in`.melo.data.downloads.DownloadQualities.get(context).remove(it) } }
+        }
         publish()
     }
     fun removeAll(context: Context) {
         manager(context); records.clear(); preparation?.second?.cancel(); failed.clear(); failures.clear(); save(); manager?.removeAllDownloads(); publish()
+        runCatching { `in`.melo.data.downloads.DownloadQualities.get(context).let { store -> store.all().keys.forEach(store::remove) } }
     }
     fun sizeBytes(context: Context): Long = cache(context).cacheSpace
     private const val SWEEP_DELAY_MS = 500L

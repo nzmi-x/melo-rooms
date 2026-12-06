@@ -156,13 +156,15 @@ object AddonResolver {
         target: AddonMatcher.Target,
         lossyFallback: Boolean = false,
         forDownload: Boolean = false,
+        /** Ask only this add-on (the download policy asks one at a time, origin first). */
+        only: AddonConfig? = null,
     ): ResolvedStream? = coroutineScope {
         if (target.title.isBlank()) return@coroutineScope null
-        val addons = if (forDownload) downloadAddons() else playbackAddons()
+        val addons = if (only != null) listOf(only) else if (forDownload) downloadAddons() else playbackAddons()
         val saavn = JioSaavn.config.takeIf { lossyFallback && jioSaavnOn() && (!forDownload || it.allowDownloads) }
         if (addons.isEmpty() && saavn == null) return@coroutineScope null
         // A download's match is a file, which a stream's match need not be: each is kept apart.
-        val key = if (forDownload) "$trackKey$DOWNLOAD_KEY" else trackKey
+        val key = (if (forDownload) "$trackKey$DOWNLOAD_KEY" else trackKey) + only?.let { "#only:${it.id}" }.orEmpty()
         // A miss without JioSaavn says nothing about a lookup that asks it too.
         val missKey = if (saavn != null) "$key#${JioSaavn.ID}" else key
         missed[missKey]?.let { at -> if (System.currentTimeMillis() - at < MISS_TTL_MS) return@coroutineScope null else missed.remove(missKey) }
