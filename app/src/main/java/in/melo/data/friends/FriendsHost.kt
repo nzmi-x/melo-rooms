@@ -37,7 +37,7 @@ object FriendsHost {
         val prefs = RoomPrefs.get(app)
         val api = FriendsClient(FriendsStore.get(app), displayName = { RoomIdentity.current(app).orEmpty() })
         Wired(
-            api, FriendsRepository(api),
+            api, FriendsRepository(api) { FriendsStore.get(app).identity?.let { Me(it.userId, it.name) } },
             JoinFlow(scope, api, awaitResult = { code ->
                 // userId() registers the identity if there is none yet, so the store has the token after it.
                 api.userId().getOrNull()?.let { FriendsStore.get(app).identity }

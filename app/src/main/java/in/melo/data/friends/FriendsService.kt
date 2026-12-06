@@ -25,21 +25,28 @@ data class FriendsUiState(
     val error: Boolean = false,
     /** What went wrong, in the server's terms (status and reason, or the network problem). */
     val errorDetail: String? = null,
-    val inviteCode: String? = null,
-    val inviteFailed: Boolean = false,
-    val inviteError: String? = null,
-    val addFailed: Boolean = false,
-    val addError: String? = null,
+    /** This device's own identity, for the empty state ("you are registered as ..."). */
+    val me: Me? = null,
 )
 
+data class Me(val userId: String, val name: String)
+
 /** The friends list and its actions, over any [FriendsApi]. Nothing here throws. */
-class FriendsRepository(private val api: FriendsApi) {
+class FriendsRepository(
+    private val api: FriendsApi,
+    /** This device's identity once it exists; it is left out of the list. */
+    private val me: () -> Me? = { null },
+) {
     private val _state = MutableStateFlow(FriendsUiState())
     val state: StateFlow<FriendsUiState> = _state.asStateFlow()
 
     suspend fun refresh() {
         api.friends()
-            .onSuccess { list -> _state.update { it.copy(friends = list, loaded = true, error = false, errorDetail = null) } }
+            .onSuccess { list ->
+                // After the call: it registers the identity on first use, so `me` exists by now.
+                val self = me()
+                _state.update { it.copy(friends = FriendsPresentation.others(list, self?.userId), me = self, loaded = true, error = false, errorDetail = null) }
+            }
             .onFailure { e -> _state.update { it.copy(loaded = true, error = true, errorDetail = FriendsErrors.describe(e)) } }
     }
 
@@ -51,28 +58,6 @@ class FriendsRepository(private val api: FriendsApi) {
             _state.update { it.copy(friends = before, error = true, errorDetail = FriendsErrors.describe(e)) }
         }
     }
-
-    suspend fun remove(friendId: String) {
-        api.remove(friendId)
-            .onSuccess { _state.update { s -> s.copy(friends = s.friends.filterNot { it.userId == friendId }) } }
-            .onFailure { e -> _state.update { it.copy(error = true, errorDetail = FriendsErrors.describe(e)) } }
-    }
-
-    suspend fun createInvite() {
-        api.invite()
-            .onSuccess { r -> _state.update { it.copy(inviteCode = r.code, inviteFailed = false, inviteError = null) } }
-            .onFailure { e -> _state.update { it.copy(inviteFailed = true, inviteError = FriendsErrors.describe(e)) } }
-    }
-
-    /** True when the code was accepted. */
-    suspend fun accept(code: String): Boolean {
-        val result = api.accept(code)
-        _state.update { it.copy(addFailed = result.isFailure, addError = result.exceptionOrNull()?.let(FriendsErrors::describe)) }
-        if (result.isSuccess) refresh()
-        return result.isSuccess
-    }
-
-    fun clearInvite() = _state.update { it.copy(inviteCode = null, inviteFailed = false, inviteError = null, addFailed = false, addError = null) }
 }
 
 sealed interface JoinState {

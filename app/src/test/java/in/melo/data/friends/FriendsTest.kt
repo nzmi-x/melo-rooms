@@ -91,17 +91,10 @@ class FriendsClientTest {
     @Test fun otherCallsMapToTheContractPaths() = runBlocking {
         val store = FriendsStore(MemoryKv()).also { it.save(Identity("u1", "tok", "naz")) }
         val t = transport(
-            "POST /friends/invite" to """{"code":"ABCD2345","expiresAt":5}""",
-            "POST /friends/accept" to """{"friend":{"userId":"f1","name":"mia"}}""",
-            "DELETE /friends/f1" to """{"ok":true}""",
             "POST /rooms/R1/knock" to """{"status":"pending","token":null}""",
             "POST /rooms/R1/admit" to """{"type":"state","queue":[],"index":-1,"playing":false,"positionMs":0,"at":0,"serverTime":0,"hostId":"h","members":[],"you":"u1"}""",
         )
         val c = client(store, t)
-        assertEquals("ABCD2345", c.invite().getOrThrow().code)
-        assertEquals("mia", c.accept(" ABCD2345 ").getOrThrow().name)
-        assertEquals("""{"code":"ABCD2345"}""", t.calls[1].body)
-        assertTrue(c.remove("f1").isSuccess)
         assertEquals(KnockOutcome.Pending, c.knock("R1").getOrThrow())
         assertEquals("h", c.admit("R1", "tk").getOrThrow().hostId)
         assertEquals("""{"token":"tk"}""", t.calls.last().body)
@@ -111,7 +104,7 @@ class FriendsClientTest {
         val store = FriendsStore(MemoryKv()).also { it.save(Identity("u1", "tok", "naz")) }
         val boom = FriendsTransport { _, _, _, _ -> error("offline") }
         assertTrue(client(store, boom).friends().isFailure)
-        assertTrue(client(store, transport()).accept("nope").isFailure)
+        assertTrue(client(store, transport()).friends().isFailure) // 404
     }
 
     @Test fun joinIsOfferedOnlyWhenTheFriendIsListening() {
@@ -153,11 +146,8 @@ class JoinFlowTest {
             admitted += token
             return if (admitFails) Result.failure(Exception("x")) else Result.success(StateMessage(hostId = "h"))
         }
-        override suspend fun invite() = error("unused")
-        override suspend fun accept(code: String) = error("unused")
         override suspend fun friends() = error("unused")
         override suspend fun setPolicy(friendId: String, policy: FriendPolicy) = error("unused")
-        override suspend fun remove(friendId: String) = error("unused")
         override suspend fun userId() = Result.success("u1")
     }
 

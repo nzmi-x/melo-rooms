@@ -63,11 +63,8 @@ sealed interface KnockOutcome {
 
 /** What the friends screen and the join flow need from the server. Every call returns a [Result]. */
 interface FriendsApi {
-    suspend fun invite(): Result<InviteResponse>
-    suspend fun accept(code: String): Result<FriendRef>
     suspend fun friends(): Result<List<Friend>>
     suspend fun setPolicy(friendId: String, policy: FriendPolicy): Result<Unit>
-    suspend fun remove(friendId: String): Result<Unit>
     suspend fun knock(roomCode: String): Result<KnockOutcome>
     suspend fun admit(roomCode: String, token: String): Result<StateMessage>
     /** The friends identity, registered on first use. */
@@ -111,19 +108,10 @@ class FriendsClient(
 
     override suspend fun userId() = runCatching { identity().userId }.onFailure { if (it is CancellationException) throw it }
 
-    override suspend fun invite() = call("POST", "/friends/invite", null, parseWith(InviteResponse.serializer()))
-
-    override suspend fun accept(code: String) =
-        call("POST", "/friends/accept", body(AcceptRequest.serializer(), AcceptRequest(code.trim())), parseWith(AcceptResponse.serializer()))
-            .map { it.friend }
-
     override suspend fun friends() = call("GET", "/friends", null, parseWith(FriendsResponse.serializer())).map { it.friends }
 
     override suspend fun setPolicy(friendId: String, policy: FriendPolicy) =
         call("POST", "/friends/$friendId/policy", body(PolicyRequest.serializer(), PolicyRequest(policy.wire)), parseWith(OkResponse.serializer())).map { }
-
-    override suspend fun remove(friendId: String) =
-        call("DELETE", "/friends/$friendId", null, parseWith(OkResponse.serializer())).map { }
 
     override suspend fun knock(roomCode: String) =
         call("POST", "/rooms/$roomCode/knock", null, parseWith(KnockResponse.serializer())).mapCatching {

@@ -32,10 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -52,7 +50,6 @@ import `in`.melo.presentation.components.MeloButton
 import `in`.melo.presentation.components.MeloButtonSize
 import `in`.melo.presentation.components.MeloButtonStyle
 import `in`.melo.presentation.components.MeloCard
-import `in`.melo.presentation.components.MeloTextField
 import `in`.melo.presentation.navigation.Screen
 import `in`.melo.presentation.navigation.navigateSafely
 import `in`.melo.ui.glass.MeloAlertDialog
@@ -72,9 +69,6 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onJoin
     val repo = wired.repository
     val ui by repo.state.collectAsStateWithLifecycle()
     val join by wired.join.state.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf(false) }
-    var inviting by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<Friend?>(null) }
 
     // Friends need an identity, which needs a name: nothing is asked of the server before there is one.
     val name = `in`.melo.data.rooms.RoomIdentity.current(context)
@@ -100,85 +94,24 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onJoin
     if (name == null) {
         MeloButton(stringResource(R.string.listen_set_name), { ensureName {} }, Modifier.fillMaxWidth(), style = MeloButtonStyle.Tonal)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        MeloButton(stringResource(R.string.friends_add), { ensureName { repo.clearInvite(); adding = true } },
-            Modifier.weight(1f), size = MeloButtonSize.Medium)
-        MeloButton(stringResource(R.string.friends_invite), { ensureName { inviting = true; scope.launch { repo.createInvite() } } },
-            Modifier.weight(1f), size = MeloButtonSize.Medium, style = MeloButtonStyle.Tonal)
-    }
     if (ui.error) Text(
         stringResource(R.string.friends_error_detail, ui.errorDetail ?: stringResource(R.string.friends_error)),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
     )
     if (ui.loaded && ui.friends.isEmpty() && !ui.error) {
+        // Nobody else yet: say so, and show who this device is so a friend can check they registered.
         Text(stringResource(R.string.friends_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ui.me?.let { me ->
+            Text(stringResource(R.string.friends_you_are, me.name), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.friends_identity_code, me.userId), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     ui.friends.forEach { friend ->
         FriendRow(
             friend,
-            onJoin = { friend.listening?.let { listening -> ensureName { wired.join.join(listening.roomCode) } } },
+            onJoin = { FriendsPresentation.joinRoom(friend)?.let { code -> ensureName { wired.join.join(code) } } },
             onPolicy = { policy -> scope.launch { repo.setPolicy(friend.userId, policy) } },
-            onRemove = { removing = friend },
-        )
-    }
-
-    if (adding) {
-        var code by remember { mutableStateOf("") }
-        MeloAlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text(stringResource(R.string.friends_add)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MeloTextField(code, { code = it.trim().uppercase() }, Modifier.fillMaxWidth(),
-                        placeholder = { Text(stringResource(R.string.friends_add_hint)) })
-                    if (ui.addFailed) Text(ui.addError ?: stringResource(R.string.friends_add_failed), color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                MeloButton(stringResource(R.string.friends_add_confirm), {
-                    scope.launch { if (repo.accept(code)) adding = false }
-                }, enabled = code.isNotBlank(), size = MeloButtonSize.Medium)
-            },
-            dismissButton = {
-                MeloButton(stringResource(R.string.common_cancel), { adding = false }, size = MeloButtonSize.Medium, style = MeloButtonStyle.Text)
-            },
-        )
-    }
-
-    if (inviting) {
-        val clipboard = LocalClipboardManager.current
-        val copied = stringResource(R.string.friends_copied)
-        MeloAlertDialog(
-            onDismissRequest = { inviting = false; repo.clearInvite() },
-            title = { Text(stringResource(R.string.friends_invite)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.friends_invite_code_label), style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        ui.inviteCode ?: if (ui.inviteFailed) ui.inviteError ?: stringResource(R.string.friends_invite_failed) else "…",
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                }
-            },
-            confirmButton = {
-                MeloButton(stringResource(R.string.friends_copy), {
-                    ui.inviteCode?.let { clipboard.setText(AnnotatedString(it)); Toast.makeText(context, copied, Toast.LENGTH_SHORT).show() }
-                }, enabled = ui.inviteCode != null, size = MeloButtonSize.Medium)
-            },
-            dismissButton = {
-                MeloButton(stringResource(R.string.common_cancel), { inviting = false; repo.clearInvite() }, size = MeloButtonSize.Medium, style = MeloButtonStyle.Text)
-            },
-        )
-    }
-
-    removing?.let { friend ->
-        SettingsConfirmDialog(
-            title = stringResource(R.string.friends_remove_title, friend.name),
-            text = stringResource(R.string.friends_remove_text),
-            confirm = stringResource(R.string.friends_remove),
-            onConfirm = { scope.launch { repo.remove(friend.userId) } },
-            onDismiss = { removing = null },
         )
     }
 
@@ -195,7 +128,7 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onJoin
 }
 
 @Composable
-private fun FriendRow(friend: Friend, onJoin: () -> Unit, onPolicy: (FriendPolicy) -> Unit, onRemove: () -> Unit) {
+private fun FriendRow(friend: Friend, onJoin: () -> Unit, onPolicy: (FriendPolicy) -> Unit) {
     val line = FriendsPresentation.listeningLine(friend.listening)
     MeloCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,7 +161,6 @@ private fun FriendRow(friend: Friend, onJoin: () -> Unit, onPolicy: (FriendPolic
                     )
                 }
             }
-            MeloButton(stringResource(R.string.friends_remove), onRemove, size = MeloButtonSize.Medium, style = MeloButtonStyle.Text)
         }
     }
 }

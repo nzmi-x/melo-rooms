@@ -62,10 +62,6 @@ class FriendsErrorsTest {
         val store = FriendsStore(MemoryKv()).also { it.save(Identity("u1", "tok", "naz")) }
         val transport = FriendsTransport { _, _, _, _ -> HttpReply(404, """{"message":"code expired"}""") }
         val repo = FriendsRepository(FriendsClient(store, transport, "https://h.example") { "naz" })
-        assertTrue(!repo.accept("ZZZZ"))
-        assertEquals("HTTP 404: code expired", repo.state.value.addError)
-        repo.createInvite()
-        assertEquals("HTTP 404: code expired", repo.state.value.inviteError)
         repo.refresh()
         assertEquals("HTTP 404: code expired", repo.state.value.errorDetail)
     }

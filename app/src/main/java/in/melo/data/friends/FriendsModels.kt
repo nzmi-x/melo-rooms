@@ -21,10 +21,6 @@ enum class FriendPolicy(val wire: String) {
 
 @Serializable data class IdentityRequest(val name: String)
 @Serializable data class IdentityResponse(val userId: String, val deviceToken: String, val name: String = "")
-@Serializable data class InviteResponse(val code: String, val expiresAt: Long = 0)
-@Serializable data class AcceptRequest(val code: String)
-@Serializable data class FriendRef(val userId: String, val name: String = "")
-@Serializable data class AcceptResponse(val friend: FriendRef)
 @Serializable data class PolicyRequest(val policy: String)
 @Serializable data class AdmitRequest(val token: String)
 @Serializable data class OkResponse(val ok: Boolean = true)
@@ -56,6 +52,13 @@ data class KnockResponse(val status: String, val token: String? = null)
 
 /** The friends list as the screen shows it. */
 object FriendsPresentation {
+    /** The server lists everyone who has the app; the screen shows everyone but this device's own identity. */
+    fun others(all: List<Friend>, selfId: String?): List<Friend> =
+        if (selfId == null) all else all.filterNot { it.userId == selfId }
+
+    /** The room a Join tap knocks on: the friend's current room, null when they are not in one. */
+    fun joinRoom(friend: Friend): String? = friend.listening?.roomCode
+
     /** Join is offered only to a friend who is in a room right now. */
     fun canJoin(friend: Friend): Boolean = friend.listening != null
 
