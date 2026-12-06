@@ -1,0 +1,159 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.data.rooms
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** The three things the controller needs from a player, so tests need no Android player. */
+interface RoomPlayer {
+    /** Null while there is no player or nothing is loaded. */
+    fun currentPositionMs(): Long?
+    fun isBuffering(): Boolean
+    fun seekToMs(positionMs: Long)
+    fun setSpeed(speed: Float)
+}
+
+/** What to say about the connection above the room, if anything. */
+enum class RoomBanner { None, Connecting, Reconnecting, ServerError }
+
+data class RoomUiState(
+    val joined: Boolean = false,
+    val connected: Boolean = false,
+    val roomCode: String = "",
+    val isHost: Boolean = false,
+    val hostName: String? = null,
+    val members: List<Member> = emptyList(),
+    val nowPlaying: TrackRef? = null,
+    val playing: Boolean = false,
+    val driftMs: Long? = null,
+    val aligned: Boolean = false,
+    val nudgeMs: Long = 0,
+    val banner: RoomBanner = RoomBanner.None,
+    val errorMessage: String? = null,
+)
+
+/**
+ * Glue between a [RoomClient] and the local player: every [TICK_MS] it compares the
+ * player with the room timeline and applies [SyncEngine.decision]. It never throws;
+ * connection trouble shows up as [RoomUiState.banner].
+ */
+class RoomController(
+    private val scope: CoroutineScope,
+    private val client: RoomClient,
+    private val player: RoomPlayer,
+    private val clock: () -> Long = System::currentTimeMillis,
+    initialNudgeMs: Long = 0,
+    private val onNudgeChanged: (Long) -> Unit = {},
+) {
+    private val _ui = MutableStateFlow(RoomUiState(roomCode = client.room, nudgeMs = initialNudgeMs))
+    val ui: StateFlow<RoomUiState> = _ui.asStateFlow()
+
+    private var ticker: Job? = null
+    private var seekIssuedAt: Long? = null
+    private var speed = 1f
+    @Volatile private var nudgeMs = initialNudgeMs
+
+    fun start() {
+        if (ticker?.isActive == true) return
+        _ui.value = _ui.value.copy(joined = true)
+        client.start()
+        ticker = scope.launch {
+            while (isActive) {
+                runCatching { tick(clock()) }
+                delay(TICK_MS)
+            }
+        }
+    }
+
+    fun leave() {
+        ticker?.cancel(); ticker = null
+        client.stop()
+        resetSpeed()
+        _ui.value = RoomUiState(roomCode = client.room, nudgeMs = nudgeMs)
+    }
+
+    /** Positive plays the phone later in the track than the timeline (for a speaker that lags). */
+    fun setNudge(ms: Long) {
+        nudgeMs = ms.coerceIn(NUDGE_MIN_MS, NUDGE_MAX_MS)
+        onNudgeChanged(nudgeMs)
+        _ui.value = _ui.value.copy(nudgeMs = nudgeMs)
+    }
+
+    fun send(message: ClientMessage): Boolean = client.send(message)
+
+    /** One pass of the loop; public so tests drive time themselves. */
+    fun tick(localNow: Long) {
+        val room = client.state.value
+        val host = room.hostId
+        val offsetKnown = client.clockOffset.offsetMs != null
+        val track = room.queue.getOrNull(room.index)
+
+        var drift: Long? = null
+        var aligned = false
+        val actual = player.currentPositionMs()
+        if (room.connected && offsetKnown && actual != null && track != null) {
+            val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(localNow)) + nudgeMs
+            drift = actual - target
+            val inFlight = seekIssuedAt?.let { localNow - it < SEEK_SETTLE_MS } == true
+            if (!room.playing) {
+                // A frozen timeline is not chased.
+                resetSpeed()
+            } else if (!player.isBuffering()) {
+                when (val d = SyncEngine.decision(actual, target, inFlight)) {
+                    is Decision.Seek -> { player.seekToMs(d.positionMs); seekIssuedAt = localNow; resetSpeed() }
+                    is Decision.Rate -> setSpeed(d.speed)
+                    Decision.None -> resetSpeed()
+                }
+            }
+            aligned = kotlin.math.abs(drift) < SyncEngine.NUDGE_THRESHOLD_MS
+        }
+
+        _ui.value = RoomUiState(
+            joined = ticker?.isActive == true,
+            connected = room.connected,
+            roomCode = client.room,
+            isHost = room.you != null && room.you == host,
+            hostName = room.members.firstOrNull { it.id == host }?.name,
+            members = room.members,
+            nowPlaying = track,
+            playing = room.playing,
+            driftMs = drift,
+            aligned = aligned,
+            nudgeMs = nudgeMs,
+            banner = when {
+                room.connected && room.lastError != null -> RoomBanner.ServerError
+                room.connected -> RoomBanner.None
+                room.hostId == null && room.you == null -> RoomBanner.Connecting
+                else -> RoomBanner.Reconnecting
+            },
+            errorMessage = room.lastError?.message?.ifBlank { room.lastError.code },
+        )
+    }
+
+    private fun setSpeed(value: Float) {
+        if (value != speed) { speed = value; player.setSpeed(value) }
+    }
+
+    private fun resetSpeed() = setSpeed(1f)
+
+    companion object {
+        const val TICK_MS = 2_000L
+        /** After a seek the player reports old positions for a moment; no decision is taken meanwhile. */
+        const val SEEK_SETTLE_MS = 1_500L
+        const val NUDGE_MIN_MS = -500L
+        const val NUDGE_MAX_MS = 500L
+    }
+}
