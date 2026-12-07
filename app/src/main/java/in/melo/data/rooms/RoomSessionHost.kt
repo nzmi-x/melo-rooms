@@ -45,6 +45,14 @@ object RoomSessionHost {
     /** Refusals of bot commands, for a snackbar. */
     val botFailures: SharedFlow<BotFailure> = _botFailures.asSharedFlow()
 
+    private val _link = MutableStateFlow<LinkStatus>(LinkStatus.Connecting)
+    /** Whether this phone reached the app's playback session; the room screen shows it. */
+    val playerLink: StateFlow<LinkStatus> = _link.asStateFlow()
+    private val _mirror = MutableStateFlow(MirrorStats())
+    /** The playback mirror's counters, for the debug line. */
+    val mirrorStats: StateFlow<MirrorStats> = _mirror.asStateFlow()
+    private var linkJobs: List<Job> = emptyList()
+
     private var engine: RoomPlaybackEngine? = null
     private var botJob: Job? = null
     private var volume: BotVolumeCoalescer? = null
@@ -83,6 +91,10 @@ object RoomSessionHost {
                 selection.reconcile(it.bot?.channels.orEmpty()); _selected.value = selection.selectedId
             }
         }
+        linkJobs = listOf(
+            scope.launch { created.playerLink.collect { _link.value = it } },
+            scope.launch { created.mirrorStats.collect { _mirror.value = it } },
+        )
         botJob = scope.launch { created.botFailures.collect { _botFailures.tryEmit(it) } }
         volume = BotVolumeCoalescer(scope, { created.transport(BotVolume(it)) })
         created.start()
@@ -96,6 +108,8 @@ object RoomSessionHost {
         if (engine != null) `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(false)
         engine?.leave()
         mirror?.cancel(); mirror = null
+        linkJobs.forEach { it.cancel() }; linkJobs = emptyList()
+        _link.value = LinkStatus.Connecting; _mirror.value = MirrorStats()
         botJob?.cancel(); botJob = null; volume = null
         engine = null
         runCatching { player?.close() }; player = null

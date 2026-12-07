@@ -655,6 +655,9 @@
     <string name="bot_err_not_host">Solo l\'host può controllare il bot.</string>
     <string name="bot_err_no_bot">Questa stanza non ha un bot.</string>
     <string name="rooms_clock_offset">Scarto dell\'orologio: %d ms</string>
+    <string name="rooms_player_link_ok">Collegamento al player: connesso</string>
+    <string name="rooms_player_link_connecting">Collegamento al player: connessione…</string>
+    <string name="rooms_player_link_failed">Collegamento al player non riuscito: %s</string>
     <string name="bot_in_room">Il bot è nella stanza %s</string>
     <string name="bot_move_here">Sposta qui</string>
     <string name="bot_channel_line">%1$s · %2$d nel canale</string>

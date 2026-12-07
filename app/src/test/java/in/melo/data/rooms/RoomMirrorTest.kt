@@ -205,3 +205,34 @@ class RoomMirrorTest {
         assertTrue(host.sent.none { it is QueueRemove })
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RoomMirrorStatsTest {
+    @Test fun countsEventsSeenAndCommandsSentAndNamesTheLast() = runTest {
+        val server = FakeSessionServer({ testScheduler.currentTime })
+        val clock = { testScheduler.currentTime }
+        val client = RoomClient(backgroundScope, "wss://h", "ROOM", "host", "id-host", server.connector, clock = clock)
+        val bus = MutableSharedFlow<LocalEvent>(extraBufferCapacity = 8)
+        val mirror = RoomPlaybackMirror(backgroundScope, client, bus, PlaybackEcho(clock), { null }, clock)
+        client.start(); mirror.start(); runCurrent()
+        bus.tryEmit(LocalEvent.ItemStarted(LocalTrack("ytm://track/z", "Z", "A", durationMs = 1000))); advanceTimeBy(500); runCurrent()
+        assertEquals(1, mirror.stats.value.seen)
+        assertEquals("ItemStarted", mirror.stats.value.last)
+        assertEquals(2, mirror.stats.value.sent) // queue.add, then play
+        bus.tryEmit(LocalEvent.Playing(true)); runCurrent()
+        assertEquals(2, mirror.stats.value.seen)
+        assertEquals("Playing", mirror.stats.value.last)
+    }
+
+    @Test fun aGuestSeesEventsButSendsNothing() = runTest {
+        val server = FakeSessionServer({ testScheduler.currentTime })
+        val clock = { testScheduler.currentTime }
+        val host = RoomClient(backgroundScope, "wss://h", "ROOM", "host", "id-host", server.connector, clock = clock)
+        val guest = RoomClient(backgroundScope, "wss://h", "ROOM", "guest", "id-guest", server.connector, clock = clock)
+        val bus = MutableSharedFlow<LocalEvent>(extraBufferCapacity = 8)
+        val mirror = RoomPlaybackMirror(backgroundScope, guest, bus, PlaybackEcho(clock), { null }, clock)
+        host.start(); runCurrent(); guest.start(); mirror.start(); runCurrent()
+        bus.tryEmit(LocalEvent.Playing(false)); bus.tryEmit(LocalEvent.Seeked(5000)); runCurrent()
+        assertEquals(MirrorStats(sent = 0, seen = 2, last = "Seeked"), mirror.stats.value)
+    }
+}

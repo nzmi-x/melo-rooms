@@ -39,6 +39,8 @@ interface RoomMediaPlayer : RoomPlayer {
     fun setPlaying(playing: Boolean)
     fun isPlaying(): Boolean
     fun currentMediaId(): String?
+    /** Whether this phone is connected to the playback session. */
+    val link: StateFlow<LinkStatus> get() = kotlinx.coroutines.flow.MutableStateFlow<LinkStatus>(LinkStatus.Ok)
     /** What happens in the app-wide player, for [RoomPlaybackMirror]; nothing by default. */
     val events: kotlinx.coroutines.flow.Flow<LocalEvent> get() = kotlinx.coroutines.flow.emptyFlow()
 }
@@ -78,6 +80,8 @@ class RoomPlaybackEngine(
     val controller = RoomController(scope, client, player, clock, initialNudgeMs, onNudgeChanged, syncEnabled = { ready })
     val ui: StateFlow<RoomUiState> get() = controller.ui
     val botFailures get() = client.botFailures
+    val playerLink: StateFlow<LinkStatus> get() = player.link
+    val mirrorStats: StateFlow<MirrorStats> get() = mirror.stats
 
     fun start() {
         if (eventJob?.isActive == true) return

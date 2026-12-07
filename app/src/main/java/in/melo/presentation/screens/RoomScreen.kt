@@ -40,6 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.melo.R
 import `in`.melo.data.rooms.BotCardModel
 import `in`.melo.data.rooms.ClockLine
+import `in`.melo.data.rooms.LinkStatus
+import `in`.melo.data.rooms.RoomDebug
 import `in`.melo.data.rooms.clockLine
 import `in`.melo.data.rooms.BotState
 import `in`.melo.data.rooms.Pause
@@ -145,6 +147,24 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
             subtitle = if (ui.aligned) stringResource(R.string.rooms_aligned) else "",
             leadingIcon = { Icon(MeloIcons.Refresh, null, tint = MaterialTheme.colorScheme.secondary) },
             onClick = {},
+        )
+    }
+    val link by RoomSessionHost.playerLink.collectAsStateWithLifecycle()
+    Text(
+        when (val l = link) {
+            LinkStatus.Ok -> stringResource(R.string.rooms_player_link_ok)
+            LinkStatus.Connecting -> stringResource(R.string.rooms_player_link_connecting)
+            is LinkStatus.Failed -> stringResource(R.string.rooms_player_link_failed, l.reason)
+        },
+        color = if (link is LinkStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelSmall,
+    )
+    if (RoomDebug.enabled) {
+        val stats by RoomSessionHost.mirrorStats.collectAsStateWithLifecycle()
+        Text(
+            RoomDebug.line(ui.you, ui.hostId, ui.isHost, stats),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.labelSmall,
         )
     }
     ui.skippedTitle?.let {

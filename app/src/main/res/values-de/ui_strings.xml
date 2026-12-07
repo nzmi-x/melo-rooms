@@ -652,6 +652,9 @@
     <string name="bot_err_not_host">Nur der Host kann den Bot steuern.</string>
     <string name="bot_err_no_bot">Dieser Raum hat keinen Bot.</string>
     <string name="rooms_clock_offset">Uhrversatz: %d ms</string>
+    <string name="rooms_player_link_ok">Player-Verbindung: verbunden</string>
+    <string name="rooms_player_link_connecting">Player-Verbindung: wird aufgebaut …</string>
+    <string name="rooms_player_link_failed">Player-Verbindung fehlgeschlagen: %s</string>
     <string name="bot_in_room">Der Bot ist in Raum %s</string>
     <string name="bot_move_here">Hierher holen</string>
     <string name="bot_channel_line">%1$s · %2$d im Kanal</string>

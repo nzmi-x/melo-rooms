@@ -655,6 +655,9 @@
     <string name="bot_err_not_host">Solo el anfitrión puede controlar el bot.</string>
     <string name="bot_err_no_bot">Esta sala no tiene bot.</string>
     <string name="rooms_clock_offset">Desfase del reloj: %d ms</string>
+    <string name="rooms_player_link_ok">Enlace del reproductor: conectado</string>
+    <string name="rooms_player_link_connecting">Enlace del reproductor: conectando…</string>
+    <string name="rooms_player_link_failed">Falló el enlace del reproductor: %s</string>
     <string name="bot_in_room">El bot está en la sala %s</string>
     <string name="bot_move_here">Traer aquí</string>
     <string name="bot_channel_line">%1$s · %2$d en el canal</string>

@@ -655,6 +655,9 @@
     <string name="bot_err_not_host">Somente o anfitrião pode controlar o bot.</string>
     <string name="bot_err_no_bot">Esta sala não tem bot.</string>
     <string name="rooms_clock_offset">Diferença do relógio: %d ms</string>
+    <string name="rooms_player_link_ok">Link do player: conectado</string>
+    <string name="rooms_player_link_connecting">Link do player: conectando…</string>
+    <string name="rooms_player_link_failed">Falha no link do player: %s</string>
     <string name="bot_in_room">O bot está na sala %s</string>
     <string name="bot_move_here">Trazer para cá</string>
     <string name="bot_channel_line">%1$s · %2$d no canal</string>

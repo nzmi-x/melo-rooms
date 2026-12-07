@@ -116,6 +116,13 @@ class RoomPlaybackMirror(
     private val keyOfApplied: (String) -> String?,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private val _stats = kotlinx.coroutines.flow.MutableStateFlow(MirrorStats())
+    /** Commands queued to the socket and events seen, for the room screen's debug line. */
+    val stats: kotlinx.coroutines.flow.StateFlow<MirrorStats> = _stats
+
+    private fun send(message: ClientMessage): Boolean =
+        client.send(message).also { ok -> if (ok) _stats.value = _stats.value.let { it.copy(sent = it.sent + 1) } }
+
     private var job: Job? = null
     private var startJob: Job? = null
     private var lastKey: String? = null
@@ -138,6 +145,7 @@ class RoomPlaybackMirror(
     private fun isHost(r: RoomState) = r.you != null && r.you == r.hostId
 
     private fun handle(event: LocalEvent) {
+        _stats.value = _stats.value.let { it.copy(seen = it.seen + 1, last = event::class.simpleName ?: "?") }
         val room = room()
         if (!isHost(room)) {
             if (event is LocalEvent.QueueChanged) previous = event.items // stay current for when this phone becomes host
@@ -163,13 +171,13 @@ class RoomPlaybackMirror(
         if (room.queue.getOrNull(room.index)?.key == key) return // the room is already on it
         val at = room.queue.indexOfFirst { it.key == key }
         startJob?.cancel()
-        if (at >= 0) { client.send(Play(at)); return }
-        client.send(QueueAdd(listOf(track.ref(key))))
+        if (at >= 0) { send(Play(at)); return }
+        send(QueueAdd(listOf(track.ref(key))))
         // Play it where the server put it: wait for the queue that holds it, so rapid skips cannot aim at a stale index.
         startJob = scope.launch {
             try {
                 val queued = withTimeout(ADD_WAIT_MS) { client.state.first { s -> s.queue.any { it.key == key } } }
-                client.send(Play(queued.queue.indexOfLast { it.key == key }))
+                send(Play(queued.queue.indexOfLast { it.key == key }))
             } catch (_: TimeoutCancellationException) {
                 lastKey = null // nothing came back; let the next start try again
             }
@@ -182,7 +190,7 @@ class RoomPlaybackMirror(
         if (room.index !in room.queue.indices) return
         if (localKey != room.queue[room.index].key) return // not a room track
         if (room.playing == playing) return
-        client.send(if (playing) Resume else Pause)
+        send(if (playing) Resume else Pause)
     }
 
     private fun seeked(positionMs: Long, room: RoomState) {
@@ -191,7 +199,7 @@ class RoomPlaybackMirror(
         if (localKey != current.key) return
         val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(clock()))
         if (abs(positionMs - target) <= SEEK_JUMP_MS) return
-        client.send(Seek(positionMs))
+        send(Seek(positionMs))
     }
 
     private fun queueChanged(event: LocalEvent.QueueChanged, room: RoomState) {
@@ -206,13 +214,13 @@ class RoomPlaybackMirror(
             newIds.size > oldIds.size && newIds.containsAll(oldIds) && isSubsequence(oldIds, newIds) -> {
                 val known = room.queue.mapTo(HashSet()) { it.key }
                 val added = event.items.filter { it.mediaId !in oldIds && keyOf(it) !in known }
-                if (added.isNotEmpty()) client.send(QueueAdd(added.map { it.ref(keyOf(it)) }))
+                if (added.isNotEmpty()) send(QueueAdd(added.map { it.ref(keyOf(it)) }))
             }
             newIds.size < oldIds.size && isSubsequence(newIds, oldIds) -> {
                 val at = old.filter { it.mediaId !in newIds }
                     .map { gone -> room.queue.indexOfFirst { it.key == keyOf(gone) } }
                     .filter { it >= 0 && it != room.index }
-                for (i in at.sortedDescending()) client.send(QueueRemove(i)) // highest first, so indices stay true
+                for (i in at.sortedDescending()) send(QueueRemove(i)) // highest first, so indices stay true
             }
         }
     }
