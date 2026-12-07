@@ -27,7 +27,8 @@ class PlayerLinkTest {
 
     @Test fun pollerEmitsItemStartedOnceForAChangeAndNotForTheSameId() {
         val s = PlayerEventSource()
-        assertTrue(s.poll(snap(a), 0).isEmpty()) // first sight is silent
+        // first sight adopts what is playing: its start, play state and queue
+        assertEquals(listOf<LocalEvent>(LocalEvent.ItemStarted(a), LocalEvent.Playing(true), LocalEvent.QueueChanged(listOf(a), a.mediaId)), s.poll(snap(a), 0))
         assertTrue(s.poll(snap(a, pos = 1000), 1000).isEmpty())
         assertEquals(listOf<LocalEvent>(LocalEvent.ItemStarted(b)), s.poll(snap(b), 2000).filterIsInstance<LocalEvent.ItemStarted>())
         assertTrue(s.poll(snap(b, pos = 1000), 3000).none { it is LocalEvent.ItemStarted })
@@ -64,6 +65,19 @@ class PlayerLinkTest {
         // and the other way round
         assertNotNull(s.fromListener(LocalEvent.Seeked(10_000), 4000))
         assertTrue(s.poll(snap(b, play = false, pos = 10_000), 5000).isEmpty())
+    }
+
+    @Test fun noCurrentItemMeansNoEventsAndALaterItemIsAStart() {
+        val s = PlayerEventSource()
+        assertTrue(s.poll(snap(null, play = false, queue = emptyList()), 0).isEmpty())
+        assertTrue(s.poll(snap(null, play = false, queue = emptyList()), 1000).isEmpty())
+        assertEquals(1, s.poll(snap(a, play = true), 2000).count { it is LocalEvent.ItemStarted })
+    }
+
+    @Test fun aListenerReportBeforeTheFirstPollDoesNotHideTheItem() {
+        val s = PlayerEventSource()
+        assertNotNull(s.fromListener(LocalEvent.Playing(true), 0)) // a first callback that is not a transition
+        assertEquals(1, s.poll(snap(a), 100).count { it is LocalEvent.ItemStarted })
     }
 
     @Test fun listenerFirstSeesTheItemEvenWithNoBaseline() {

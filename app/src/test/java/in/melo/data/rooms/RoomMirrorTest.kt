@@ -19,9 +19,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The app-wide player: what the listener does anywhere in the app, and what the room engine does to it, both reported as events. */
-private class AppPlayer(private val clock: () -> Long) : RoomMediaPlayer {
+private class AppPlayer(private val clock: () -> Long, private val startWith: List<LocalEvent> = emptyList()) : RoomMediaPlayer {
     val bus = MutableSharedFlow<LocalEvent>(extraBufferCapacity = 64)
-    override val events get() = bus
+    /** What the player reports the moment it is listened to (the poller's first sight of what already plays). */
+    override val events get() = kotlinx.coroutines.flow.flow { startWith.forEach { emit(it) }; bus.collect { emit(it) } }
     var mediaId: String? = null
     private var base = 0L
     private var since = 0L
@@ -63,7 +64,7 @@ class RoomMirrorTest {
 
     private val resolver = RoomTrackResolver { t -> ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs) }
 
-    private fun TestScope.peer(server: FakeSessionServer, name: String): Peer {
+    private fun TestScope.peer(server: FakeSessionServer, name: String, startWith: List<LocalEvent> = emptyList()): Peer {
         val sent = mutableListOf<ClientMessage>()
         val recording = RoomConnector { url, block ->
             server.connector.connect(url) { s ->
@@ -79,7 +80,7 @@ class RoomMirrorTest {
         }
         val clock = { testScheduler.currentTime }
         val client = RoomClient(backgroundScope, "wss://h", "ROOM", name, "id-$name", recording, clock = clock)
-        val player = AppPlayer(clock)
+        val player = AppPlayer(clock, startWith)
         val engine = RoomPlaybackEngine(backgroundScope, client, player, resolver, clock)
         engine.start()
         return Peer(client, engine, player, sent)
@@ -98,6 +99,39 @@ class RoomMirrorTest {
         assertEquals(Play(0), host.sent[1])
         assertEquals(0, host.client.state.value.index)
         assertTrue(host.client.state.value.playing)
+    }
+
+    @Test fun joiningWhileASongPlaysSendsAddAndPlayOnce() = runTest {
+        val server = server()
+        // The player reports the song that was already playing as soon as it is listened to, before the room's state arrives.
+        val host = peer(server, "host", startWith = listOf(LocalEvent.ItemStarted(ytm1), LocalEvent.Playing(true)))
+        settle()
+        assertEquals(listOf("QueueAdd", "Play"), host.types())
+        assertEquals(0, host.client.state.value.index)
+    }
+
+    @Test fun playingTrueWithAnEmptyRoomQueueAndAKnownTrackSendsAddAndPlay() = runTest {
+        val server = server()
+        // The player reported the item but not that it plays (and never again): the item start alone sends nothing.
+        val host = peer(server, "host", startWith = listOf(LocalEvent.ItemStarted(ytm1), LocalEvent.Playing(false)))
+        settle()
+        assertTrue(host.sent.isEmpty())
+        host.player.bus.tryEmit(LocalEvent.Playing(true)); settle()
+        assertEquals(listOf("QueueAdd", "Play"), host.types())
+        assertEquals(listOf(ytm1.mediaId), host.client.state.value.queue.map { it.key })
+    }
+
+    @Test fun bothPathsTogetherSendExactlyOneAddAndOnePlay() = runTest {
+        val server = server(); val host = peer(server, "host"); runCurrent()
+        host.player.bus.tryEmit(LocalEvent.ItemStarted(ytm1)); host.player.bus.tryEmit(LocalEvent.Playing(true)); settle()
+        assertEquals(1, host.sent.count { it is QueueAdd })
+        assertEquals(1, host.sent.count { it is Play })
+    }
+
+    @Test fun aPlayingEventWithNoKnownLocalTrackSendsNothing() = runTest {
+        val server = server(); val host = peer(server, "host"); runCurrent()
+        host.player.bus.tryEmit(LocalEvent.Playing(true)); settle()
+        assertTrue(host.sent.isEmpty())
     }
 
     @Test fun anAddonRowIsKeyedByItsOwnTrackId() = runTest {

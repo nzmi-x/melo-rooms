@@ -117,27 +117,34 @@ class PlayerEventSource {
         }
     }
 
+    private var polled = false
+
+    /**
+     * The first poll adopts what is already playing: a current item is an [LocalEvent.ItemStarted]
+     * (with its play state and queue), so a room joined mid-song picks the song up. With nothing
+     * playing the first poll is only a baseline, and an item that appears later is a start.
+     */
     @Synchronized fun poll(s: PlayerSnapshot, now: Long): List<LocalEvent> {
         val out = mutableListOf<LocalEvent>()
+        val initial = !polled
+        polled = true
+        val silent = initial && s.track == null
         val id = s.track?.mediaId
         if (id != null && id != mediaId) {
-            val first = mediaId == null
             mediaId = id; pos = s.positionMs; posAt = now; posKnown = true
-            if (!first) out += LocalEvent.ItemStarted(s.track)
+            out += LocalEvent.ItemStarted(s.track)
         } else if (id != null) {
             if (posKnown && abs(s.positionMs - expected(now)) > POLL_SEEK_JUMP_MS) out += LocalEvent.Seeked(s.positionMs)
             pos = s.positionMs; posAt = now; posKnown = true
         }
         if (playWhenReady != s.playWhenReady) {
-            val first = playWhenReady == null
             playWhenReady = s.playWhenReady
-            if (!first) out += LocalEvent.Playing(s.playWhenReady)
+            if (!silent) out += LocalEvent.Playing(s.playWhenReady)
         }
         val ids = s.queue.map { it.mediaId }
         if (ids != queueIds) {
-            val first = queueIds == null
             queueIds = ids
-            if (!first) out += LocalEvent.QueueChanged(s.queue, id)
+            if (!silent) out += LocalEvent.QueueChanged(s.queue, id)
         }
         return out
     }

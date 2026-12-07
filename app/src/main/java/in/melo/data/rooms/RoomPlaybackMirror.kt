@@ -128,15 +128,33 @@ class RoomPlaybackMirror(
     private var lastKey: String? = null
     private var lastStartAt = Long.MIN_VALUE
     private var localKey: String? = null
+    /** The item the app's player has now and whether it is playing, kept whoever asks (guest, or before the room's state arrived). */
+    private var current: LocalTrack? = null
+    private var localPlaying: Boolean? = null
+    private var stateJob: Job? = null
+    private var adopted = false
     private var previous: List<LocalTrack> = emptyList()
 
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch { events.collect { runCatching { handle(it) } } }
+        // The room's state can arrive after the player's first report: once this phone turns out to host an
+        // empty room while something plays, that item is the room's start (tried once per room).
+        stateJob = scope.launch {
+            client.state.collect { room ->
+                if (!adopted && isHost(room)) {
+                    adopted = true
+                    val c = current
+                    if (c != null && localPlaying == true && room.index !in room.queue.indices) runCatching { itemStarted(c, room) }
+                }
+            }
+        }
     }
 
     fun stop() {
         job?.cancel(); job = null
+        stateJob?.cancel(); stateJob = null
+        current = null; localPlaying = null; adopted = false
         startJob?.cancel(); startJob = null
         lastKey = null; lastStartAt = Long.MIN_VALUE; localKey = null; previous = emptyList()
     }
@@ -147,6 +165,11 @@ class RoomPlaybackMirror(
     private fun handle(event: LocalEvent) {
         _stats.value = _stats.value.let { it.copy(seen = it.seen + 1, last = event::class.simpleName ?: "?") }
         val room = room()
+        when (event) {
+            is LocalEvent.ItemStarted -> current = event.track
+            is LocalEvent.Playing -> localPlaying = event.playing
+            else -> Unit
+        }
         if (!isHost(room)) {
             if (event is LocalEvent.QueueChanged) previous = event.items // stay current for when this phone becomes host
             return
@@ -187,7 +210,11 @@ class RoomPlaybackMirror(
     private fun playing(playing: Boolean, room: RoomState) {
         if (echo.consumePlaying(playing)) return
         if (startJob?.isActive == true) return // the pending play answers this
-        if (room.index !in room.queue.indices) return
+        if (room.index !in room.queue.indices) {
+            // Playing with nothing in the room's queue: start the room from the local track (dedupe makes this a no-op after an ItemStarted).
+            if (playing) current?.let { itemStarted(it, room) }
+            return
+        }
         if (localKey != room.queue[room.index].key) return // not a room track
         if (room.playing == playing) return
         send(if (playing) Resume else Pause)
