@@ -69,6 +69,12 @@ interface FriendsApi {
     suspend fun admit(roomCode: String, token: String): Result<StateMessage>
     /** The friends identity, registered on first use. */
     suspend fun userId(): Result<String>
+    /** Who may walk into this listener's own room. */
+    suspend fun setRoomPolicy(policy: RoomPolicy): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /** Lets [userId] into this listener's private room. */
+    suspend fun invite(userId: String): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /** The full friends answer, with this listener's own room settings. */
+    suspend fun overview(): Result<FriendsResponse> = friends().map { FriendsResponse(it) }
 }
 
 class FriendsClient(
@@ -108,7 +114,16 @@ class FriendsClient(
 
     override suspend fun userId() = runCatching { identity().userId }.onFailure { if (it is CancellationException) throw it }
 
-    override suspend fun friends() = call("GET", "/friends", null, parseWith(FriendsResponse.serializer())).map { it.friends }
+    override suspend fun overview() = call("GET", "/friends", null, parseWith(FriendsResponse.serializer()))
+
+    override suspend fun friends() = overview().map { it.friends }
+
+    // The server side of these two is being built alongside: the paths are in one place, here.
+    override suspend fun setRoomPolicy(policy: RoomPolicy) =
+        call("POST", "/me/room/policy", body(RoomPolicyRequest.serializer(), RoomPolicyRequest(policy.wire)), parseWith(OkResponse.serializer())).map { }
+
+    override suspend fun invite(userId: String) =
+        call("POST", "/me/room/invite", body(InviteRequest.serializer(), InviteRequest(userId)), parseWith(OkResponse.serializer())).map { }
 
     override suspend fun setPolicy(friendId: String, policy: FriendPolicy) =
         call("POST", "/friends/$friendId/policy", body(PolicyRequest.serializer(), PolicyRequest(policy.wire)), parseWith(OkResponse.serializer())).map { }

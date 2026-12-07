@@ -62,18 +62,14 @@ import `in`.melo.presentation.icons.MeloIcons
 import kotlinx.coroutines.launch
 
 /**
- * The Rooms half of the Listen tab: create or join a room, then the room card with who is in it,
+ * The room half of the Listen tab, shown only while a room is joined (rooms are reached from the friends list): the room card with who is in it,
  * what plays, how closely this phone follows, and the host's controls.
  * [ensureName] runs its action once the listener has a display name (asking for one if not).
  */
 @Composable
 fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val ui by RoomSessionHost.ui.collectAsStateWithLifecycle()
-    val prefs = remember { RoomPrefs.get(context) }
-    var code by remember { mutableStateOf(prefs.lastRoom) }
-    var createError by remember { mutableStateOf<String?>(null) }
 
     if (ui.banner != RoomBanner.None) {
         Text(
@@ -103,34 +99,18 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         }
     }
 
-    if (!ui.joined) {
-        SettingsSection(title = stringResource(R.string.rooms_join_title)) {
-            MeloCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MeloTextField(
-                        code, { code = it.uppercase() }, Modifier.fillMaxWidth(),
-                        placeholder = { Text(stringResource(R.string.rooms_code_hint)) },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    )
-                    MeloButton(stringResource(R.string.rooms_join), { ensureName { RoomSessionHost.join(context, code) } },
-                        Modifier.fillMaxWidth(), enabled = code.isNotBlank())
-                    MeloButton(stringResource(R.string.rooms_create), {
-                        createError = null
-                        ensureName {
-                            scope.launch { RoomSessionHost.create(context).onFailure { createError = it.message ?: it.javaClass.simpleName } }
-                        }
-                    }, Modifier.fillMaxWidth(), style = MeloButtonStyle.Tonal)
-                    createError?.let {
-                        Text("${stringResource(R.string.rooms_create_failed)}: $it", color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        return
-    }
+    // Rooms are reached from the friends list below; with none joined there is nothing more to show here.
+    if (!ui.joined) return
 
-    SettingsSection(title = ui.title, footer = ui.roomCode) {
+    SettingsSection(title = ui.title) {
+        if (ui.isPrivate) {
+            SettingsItem(
+                title = stringResource(R.string.rooms_private),
+                subtitle = "",
+                leadingIcon = { Icon(MeloIcons.Lock, null, tint = MaterialTheme.colorScheme.secondary) },
+                onClick = {},
+            )
+        }
         val track = ui.nowPlaying
         SettingsItem(
             title = track?.title ?: track?.key ?: stringResource(R.string.rooms_nothing_playing),
@@ -185,7 +165,7 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
 
     // The room's queue lives in the app's own Next up sheet (skip and remove are there for the host).
     val selectedChannel by RoomSessionHost.selectedChannel.collectAsStateWithLifecycle()
-    BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel, ui.roomCode)
+    BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel, null)
 
     SettingsSection(title = stringResource(R.string.rooms_nudge_title)) {
         SliderSettingsItem(
@@ -279,7 +259,7 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                         }
                     }
                     Text(
-                        if (model.elsewhereRoom != null) stringResource(R.string.bot_in_room, model.elsewhereRoom)
+                        if (model.elsewhereRoom != null) stringResource(R.string.bot_in_other_room)
                         else stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (model.controlsVisible) {

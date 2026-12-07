@@ -84,6 +84,8 @@ class RoomClient(
     admit: String? = null,
     /** Called with each seat the server issues, so it can be kept for the next launch. */
     private val onSeat: (String) -> Unit = {},
+    /** Join this friend's own room by owner (`owner=<userId>`) instead of by [room]; the code is then only an internal key. */
+    private val owner: String? = null,
     /** Where refused frames and dropped sockets are reported; the default is the Android log. */
     log: (String) -> Unit = { runCatching { android.util.Log.w("RoomClient", it) } },
 ) {
@@ -120,7 +122,8 @@ class RoomClient(
         val identity = if (!userId.isNullOrBlank() && !deviceToken.isNullOrBlank()) "&user=${enc(userId)}&token=${enc(deviceToken)}" else ""
         val seatPart = seat?.takeIf { it.isNotBlank() }?.let { "&seat=${enc(it)}" }.orEmpty()
         val admitPart = admit?.takeIf { it.isNotBlank() }?.let { "&admit=${enc(it)}" }.orEmpty()
-        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}$seatPart$admitPart$identity"
+        val target = owner?.takeIf { it.isNotBlank() }?.let { "owner=${enc(it)}" } ?: "room=${enc(room)}"
+        return "${baseUrl.trimEnd('/')}/ws?$target&name=${enc(name)}$seatPart$admitPart$identity"
     }
 
     fun start() {
@@ -208,7 +211,7 @@ class RoomClient(
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
                     at = m.at, serverTime = m.serverTime, hostId = m.hostId, members = m.members, you = m.you,
-                    roomName = m.name ?: it.roomName, bot = m.bot, botRefreshing = false,
+                    roomName = m.name ?: it.roomName, policy = m.policy ?: it.policy, bot = m.bot, botRefreshing = false,
                 )
                 }
             }

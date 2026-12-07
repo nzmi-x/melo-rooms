@@ -50,7 +50,7 @@ import `in`.melo.presentation.navigation.navigateSafely
 import `in`.melo.ui.glass.MeloAlertDialog
 import `in`.melo.ui.theme.MeloLayout
 
-/** The Listen tab: Rooms and Friends, for listening together. */
+/** The Listen tab: the friends list, full width, with the joined room's card above it. */
 @Composable
 fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValues: PaddingValues) {
     val context = LocalContext.current
@@ -59,7 +59,6 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
     val spotifyProfile by model.spotifyAccountProfile.collectAsStateWithLifecycle()
     val discovery by model.discovery.collectAsStateWithLifecycle()
     val hasSong by remember(ui) { ui.derivedHasSong }.collectAsStateWithLifecycle()
-    var section by rememberSaveable { mutableIntStateOf(0) }
 
     // The display name is asked for once, just before the first thing that needs it.
     var afterName by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -121,14 +120,8 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
                 ),
             verticalArrangement = Arrangement.spacedBy(MeloLayout.Space6),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                MeloButton(stringResource(R.string.listen_tab_rooms), { section = 0 }, Modifier.weight(1f), size = MeloButtonSize.Medium,
-                    style = if (section == 0) MeloButtonStyle.Primary else MeloButtonStyle.Tonal)
-                MeloButton(stringResource(R.string.friends_title), { section = 1 }, Modifier.weight(1f), size = MeloButtonSize.Medium,
-                    style = if (section == 1) MeloButtonStyle.Primary else MeloButtonStyle.Tonal)
-            }
-            if (section == 0) RoomsContent(ensureName)
-            else FriendsContent(ensureName, onJoined = { section = 0 })
+            RoomsContent(ensureName)
+            FriendsContent(ensureName)
         }
     }
 

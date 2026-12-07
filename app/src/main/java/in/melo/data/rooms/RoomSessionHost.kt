@@ -63,9 +63,16 @@ object RoomSessionHost {
     private var player: MediaControllerRoomPlayer? = null
     private var mirror: Job? = null
 
-    /** Joins [code] under the listener's account or saved name; does nothing until a name exists (the screen asks for one). */
-    fun join(context: Context, code: String, admitToken: String? = null) {
-        val room = code.trim().uppercase()
+    /**
+     * Joins by room code: an internal fallback (the bot's rooms), never offered in the UI.
+     * Does nothing until a name exists (the screen asks for one).
+     */
+    fun join(context: Context, code: String, admitToken: String? = null) = start(context, code.trim().uppercase(), null, admitToken)
+
+    /** Joins [ownerId]'s own room (`owner=<userId>`), which is how every room is reached; the listener's own id opens their own room. */
+    fun joinOwner(context: Context, ownerId: String, admitToken: String? = null) = start(context, ownerId.trim(), ownerId.trim(), admitToken)
+
+    private fun start(context: Context, room: String, owner: String?, admitToken: String?) {
         val app = context.applicationContext
         val name = RoomIdentity.current(app) ?: return
         if (room.isEmpty()) return
@@ -80,7 +87,7 @@ object RoomSessionHost {
         val client = RoomClient(
             ioScope, RoomEndpoint.wsBase(), room, name, prefs.seat(room),
             userId = identity?.userId, deviceToken = identity?.deviceToken,
-            admit = admitToken, onSeat = { prefs.setSeat(room, it) },
+            admit = admitToken, onSeat = { prefs.setSeat(room, it) }, owner = owner,
         )
         val created = RoomPlaybackEngine(
             scope, client, roomPlayer ?: NoPlayer, AddonRoomTrackResolver(app),

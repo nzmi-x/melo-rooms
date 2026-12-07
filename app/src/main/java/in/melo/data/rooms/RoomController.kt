@@ -35,6 +35,8 @@ data class RoomUiState(
     val roomCode: String = "",
     val isHost: Boolean = false,
     val hostName: String? = null,
+    /** A private room is shown with a lock rather than a name for who may enter. */
+    val isPrivate: Boolean = false,
     val hostId: String? = null,
     val you: String? = null,
     /** Where the room timeline is now (what a seek is relative to). */
@@ -47,7 +49,7 @@ data class RoomUiState(
     val clockOffsetMs: Long? = null,
     val aligned: Boolean = false,
     val nudgeMs: Long = 0,
-    /** The room's name: its own, else the host's, else its code. */
+    /** The room's name: its own, else the host's. Never its code. */
     val title: String = "",
     /** The room's queue as the server holds it, for the queue list. */
     val queue: List<TrackRef> = emptyList(),
@@ -189,6 +191,7 @@ class RoomController(
             roomCode = client.room,
             isHost = room.you != null && room.you == host,
             hostName = room.members.firstOrNull { it.id == host }?.name,
+            isPrivate = room.policy.equals("private", ignoreCase = true),
             hostId = host,
             you = room.you,
             positionMs = if (offsetKnown) SyncEngine.targetPosition(room, client.clockOffset.serverNow(localNow)) else room.positionMs,
@@ -199,7 +202,7 @@ class RoomController(
             clockOffsetMs = client.clockOffset.offsetMs,
             aligned = aligned,
             nudgeMs = nudgeMs,
-            title = room.roomName?.takeIf(String::isNotBlank) ?: room.members.firstOrNull { it.id == host }?.name ?: client.room,
+            title = room.roomName?.takeIf(String::isNotBlank) ?: room.members.firstOrNull { it.id == host }?.name.orEmpty(),
             queue = room.queue,
             index = room.index,
             skippedTitle = skippedTitle,

@@ -94,6 +94,8 @@ data class StateMessage(
     val you: String? = null,
     /** The server-issued seat of this member in the room; sent back as `seat=` on reconnect. */
     val seat: String? = null,
+    /** `public`, `ask` or `private`, when the server says. */
+    val policy: String? = null,
     /** The room's own name, when the server has one. */
     val name: String? = null,
     val bot: BotState? = null,

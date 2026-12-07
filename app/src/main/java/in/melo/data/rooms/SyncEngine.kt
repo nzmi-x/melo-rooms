@@ -31,6 +31,8 @@ data class RoomState(
     val members: List<Member> = emptyList(),
     val you: String? = null,
     val roomName: String? = null,
+    /** `public`, `ask` or `private`, as the server last said. */
+    val policy: String? = null,
     val bot: BotState? = null,
     /** A `bot.refresh` was sent and no state has come back yet. */
     val botRefreshing: Boolean = false,

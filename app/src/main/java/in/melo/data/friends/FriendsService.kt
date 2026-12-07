@@ -27,6 +27,11 @@ data class FriendsUiState(
     val errorDetail: String? = null,
     /** This device's own identity, for the empty state ("you are registered as ..."). */
     val me: Me? = null,
+    /** Who may walk into this listener's own room. */
+    val roomPolicy: RoomPolicy = RoomPolicy.Ask,
+    /** Friends this listener has invited to their private room (also what the server reports). */
+    val invited: Set<String> = emptySet(),
+    val actionError: String? = null,
 )
 
 data class Me(val userId: String, val name: String)
@@ -41,13 +46,38 @@ class FriendsRepository(
     val state: StateFlow<FriendsUiState> = _state.asStateFlow()
 
     suspend fun refresh() {
-        api.friends()
-            .onSuccess { list ->
+        api.overview()
+            .onSuccess { answer ->
                 // After the call: it registers the identity on first use, so `me` exists by now.
                 val self = me()
-                _state.update { it.copy(friends = FriendsPresentation.others(list, self?.userId), me = self, loaded = true, error = false, errorDetail = null) }
+                _state.update {
+                    it.copy(
+                        friends = FriendsPresentation.others(answer.friends, self?.userId), me = self, loaded = true, error = false, errorDetail = null,
+                        roomPolicy = answer.room?.let { r -> RoomPolicy.fromWire(r.policy) } ?: it.roomPolicy,
+                        invited = it.invited + answer.room?.invited.orEmpty(),
+                    )
+                }
             }
             .onFailure { e -> _state.update { it.copy(loaded = true, error = true, errorDetail = FriendsErrors.describe(e)) } }
+    }
+
+    /** Refreshes every [intervalMs] until cancelled: the Listen tab runs this only while it is visible (and so again on return to the foreground). */
+    suspend fun poll(intervalMs: Long = POLL_MS) {
+        while (true) { refresh(); kotlinx.coroutines.delay(intervalMs) }
+    }
+
+    /** Sets who may walk into this listener's own room: shown at once, put back if the server refuses. */
+    suspend fun setRoomPolicy(policy: RoomPolicy) {
+        val before = _state.value.roomPolicy
+        _state.update { it.copy(roomPolicy = policy, actionError = null) }
+        api.setRoomPolicy(policy).onFailure { e -> _state.update { it.copy(roomPolicy = before, actionError = FriendsErrors.describe(e)) } }
+    }
+
+    /** Invites [friendId] to the private room; they carry an "invited" marker once the server has it. */
+    suspend fun invite(friendId: String) {
+        api.invite(friendId)
+            .onSuccess { _state.update { it.copy(invited = it.invited + friendId, actionError = null) } }
+            .onFailure { e -> _state.update { it.copy(actionError = FriendsErrors.describe(e)) } }
     }
 
     /** Shows the new policy at once and puts it back if the server refuses. */
@@ -58,6 +88,8 @@ class FriendsRepository(
             _state.update { it.copy(friends = before, error = true, errorDetail = FriendsErrors.describe(e)) }
         }
     }
+
+    companion object { const val POLL_MS = 5_000L }
 }
 
 sealed interface JoinState {

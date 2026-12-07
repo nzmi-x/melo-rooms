@@ -19,6 +19,23 @@ enum class FriendPolicy(val wire: String) {
     }
 }
 
+/** Who may walk into your own room. */
+enum class RoomPolicy(val wire: String) {
+    Public("public"), Ask("ask"), Private("private");
+
+    companion object {
+        /** Unknown or missing means the server default, ask first. */
+        fun fromWire(value: String?): RoomPolicy = entries.firstOrNull { it.wire == value?.lowercase() } ?: Ask
+    }
+}
+
+@Serializable data class RoomPolicyRequest(val policy: String)
+@Serializable data class InviteRequest(val userId: String)
+
+/** What this listener's own room is like, as the server reports it with the friends list. */
+@Serializable
+data class MyRoom(val policy: String = "ask", val invited: List<String> = emptyList())
+
 @Serializable data class IdentityRequest(val name: String)
 @Serializable data class IdentityResponse(val userId: String, val deviceToken: String, val name: String = "")
 @Serializable data class PolicyRequest(val policy: String)
@@ -34,6 +51,21 @@ data class Listening(
     val positionMs: Long = 0,
 )
 
+/** A friend's own room, by owner: no code is needed to join it (the code, if sent, is an internal fallback). */
+@Serializable
+data class FriendRoom(
+    val code: String? = null,
+    /** `public`, `ask` or `private`. */
+    val policy: String? = null,
+    val playing: Boolean = false,
+    /** The server's word on whether this listener may join now (private rooms: only when invited). */
+    val joinable: Boolean? = null,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val positionMs: Long = 0,
+)
+
 @Serializable
 data class Friend(
     val userId: String,
@@ -41,14 +73,17 @@ data class Friend(
     val online: Boolean = false,
     val policy: String = "ask",
     val listening: Listening? = null,
+    val room: FriendRoom? = null,
 ) {
     val joinPolicy: FriendPolicy get() = FriendPolicy.fromWire(policy)
 }
 
-@Serializable data class FriendsResponse(val friends: List<Friend> = emptyList())
+@Serializable data class FriendsResponse(val friends: List<Friend> = emptyList(), val room: MyRoom? = null)
 
 @Serializable
 data class KnockResponse(val status: String, val token: String? = null)
+
+enum class FriendStatus { Open, AskFirst, Private, Playing }
 
 /** The friends list as the screen shows it. */
 object FriendsPresentation {
@@ -56,11 +91,33 @@ object FriendsPresentation {
     fun others(all: List<Friend>, selfId: String?): List<Friend> =
         if (selfId == null) all else all.filterNot { it.userId == selfId }
 
-    /** The room a Join tap knocks on: the friend's current room, null when they are not in one. */
-    fun joinRoom(friend: Friend): String? = friend.listening?.roomCode
+    /** Internal only: the code a knock is made on when the friend's room asks first. Never shown. */
+    fun joinRoom(friend: Friend): String? = friend.room?.code?.takeIf(String::isNotBlank) ?: friend.listening?.roomCode
 
-    /** Join is offered only to a friend who is in a room right now. */
-    fun canJoin(friend: Friend): Boolean = friend.listening != null
+    /** Join is offered when the server says the room is joinable (older servers: when the friend is in a room). */
+    fun canJoin(friend: Friend): Boolean = friend.room?.joinable ?: (friend.room != null || friend.listening != null)
+
+    /** The chip: Private, else Playing when music is on, else Open or Ask first; null for a friend with no room. */
+    fun status(friend: Friend): FriendStatus? {
+        val room = friend.room
+        if (room == null) return if (friend.listening != null) FriendStatus.Playing else null
+        return when {
+            RoomPolicy.fromWire(room.policy) == RoomPolicy.Private -> FriendStatus.Private
+            room.playing -> FriendStatus.Playing
+            RoomPolicy.fromWire(room.policy) == RoomPolicy.Public -> FriendStatus.Open
+            else -> FriendStatus.AskFirst
+        }
+    }
+
+    /** The now-playing line of a friend's room, else of their older `listening` block. */
+    fun nowPlaying(friend: Friend): String? {
+        val room = friend.room
+        if (room != null) {
+            val parts = listOfNotNull(room.title?.takeIf(String::isNotBlank), room.artist?.takeIf(String::isNotBlank))
+            if (parts.isNotEmpty()) return parts.joinToString(" — ")
+        }
+        return listeningLine(friend.listening)
+    }
 
     /** "artist — album", falling back to the title; null when there is nothing to say. */
     fun listeningLine(listening: Listening?): String? {
