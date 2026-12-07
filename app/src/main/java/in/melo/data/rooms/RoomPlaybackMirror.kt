@@ -11,6 +11,7 @@ package `in`.melo.data.rooms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -24,15 +25,17 @@ data class LocalTrack(
     val artist: String = "",
     val album: String = "",
     val durationMs: Long = 0,
+    val isrc: String? = null,
 ) {
     /**
-     * The room key: an add-on row's own track id (what the origin add-on lists it under, so
-     * every phone resolves it first), otherwise the item's id as it is.
+     * The room key when the item already has one: an add-on row's own track id (what the origin
+     * add-on lists it under, so every phone resolves it first). A YouTube item (`ytm://`, `yt:`),
+     * a device file or anything else is not a provider key: null, and it must be matched first.
      */
-    fun key(): String = `in`.melo.data.addons.AddonUris.split(mediaId)?.second ?: mediaId
+    fun providerKey(): String? = `in`.melo.data.addons.AddonUris.split(mediaId)?.second
 
-    fun ref(key: String = key()) = TrackRef(
-        key = key, durationMs = durationMs,
+    fun ref(key: String) = TrackRef(
+        key = key, durationMs = durationMs, isrc = isrc,
         title = title.ifBlank { null }, artist = artist.ifBlank { null }, album = album.ifBlank { null },
     )
 }
@@ -115,6 +118,10 @@ class RoomPlaybackMirror(
     /** The room key of an item this engine loaded itself (its media id differs from the key). */
     private val keyOfApplied: (String) -> String?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Finds the provider key for an item that has none (see [LocalTrack.providerKey]); never blocks playback. */
+    private val matcher: RoomKeyMatcher = RoomKeyMatcher { null },
+    /** Told once when [matcher] found nothing: the raw media id is sent as the key and this phone keeps playing its own stream. */
+    private val onUnmatched: (key: String, mediaId: String) -> Unit = { _, _ -> },
 ) {
     private val _stats = kotlinx.coroutines.flow.MutableStateFlow(MirrorStats())
     /** Commands queued to the socket and events seen, for the room screen's debug line. */
@@ -136,6 +143,8 @@ class RoomPlaybackMirror(
     private var stateJob: Job? = null
     private var adopted = false
     private var previous: List<LocalTrack> = emptyList()
+    /** Canonical room key per media id, as resolved this session. */
+    private val keys = HashMap<String, String>()
 
     fun start() {
         if (job?.isActive == true) return
@@ -158,7 +167,7 @@ class RoomPlaybackMirror(
         stateJob?.cancel(); stateJob = null
         current = null; localPlaying = null; adopted = false
         startJob?.cancel(); startJob = null
-        lastKey = null; lastStartAt = Long.MIN_VALUE; localKey = null; previous = emptyList()
+        lastKey = null; lastStartAt = Long.MIN_VALUE; localKey = null; previous = emptyList(); keys.clear()
     }
 
     private fun room() = client.state.value
@@ -184,29 +193,47 @@ class RoomPlaybackMirror(
         }
     }
 
-    private fun keyOf(track: LocalTrack) = keyOfApplied(track.mediaId) ?: track.key()
+    private fun knownKey(track: LocalTrack): String? = keyOfApplied(track.mediaId) ?: track.providerKey() ?: keys[track.mediaId]
+
+    /** The room key for [track]: known, else matched (cached by the matcher), else the raw media id with [onUnmatched] told once. */
+    private suspend fun canonicalKey(track: LocalTrack): String {
+        knownKey(track)?.let { return it }
+        val matched = matcher.match(track)
+        val key = matched ?: track.mediaId.also { onUnmatched(it, track.mediaId) }
+        keys[track.mediaId] = key
+        return key
+    }
 
     /** Where the current local item is now, from its last known position. */
     private fun currentPositionNow() = currentPos + if (localPlaying == true) clock() - currentPosAt else 0L
 
     private fun itemStarted(track: LocalTrack, room: RoomState, positionMs: Long = 0) {
-        if (echo.consumeItem(track.mediaId)) { localKey = keyOf(track); return }
-        val key = keyOf(track)
-        localKey = key
+        if (echo.consumeItem(track.mediaId)) { localKey = knownKey(track) ?: track.mediaId; return }
+        val dedupeId = knownKey(track) ?: track.mediaId
+        localKey = dedupeId
         val now = clock()
-        if (key == lastKey && now - lastStartAt < DEDUPE_MS) return
-        lastKey = key; lastStartAt = now
-        if (room.queue.getOrNull(room.index)?.key == key) return // the room is already on it
-        val at = room.queue.indexOfFirst { it.key == key }
+        if (dedupeId == lastKey && now - lastStartAt < DEDUPE_MS) return
+        lastKey = dedupeId; lastStartAt = now
+        val key0 = knownKey(track)
+        if (key0 != null && room.queue.getOrNull(room.index)?.key == key0) return // the room is already on it
         startJob?.cancel()
-        if (at >= 0) { send(Play(at)); seekIfPartWay(positionMs); return }
-        send(QueueAdd(listOf(track.ref(key))))
-        // Play it where the server put it: wait for the queue that holds it, so rapid skips cannot aim at a stale index.
+        val startedAt = clock()
+        // The local song keeps playing meanwhile: only the room's commands wait for the match.
         startJob = scope.launch {
             try {
+                val key = canonicalKey(track)
+                localKey = key
+                // Part-way through when the match lands (it takes time): the room gets the position as it is now.
+                val position = positionMs + if (localPlaying == true) clock() - startedAt else 0L
+                val r = client.state.value
+                if (r.queue.getOrNull(r.index)?.key == key) return@launch
+                val at = r.queue.indexOfFirst { it.key == key }
+                if (at >= 0) { send(Play(at)); seekIfPartWay(position); return@launch }
+                send(QueueAdd(listOf(track.ref(key))))
+                // Play it where the server put it: wait for the queue that holds it, so rapid skips cannot aim at a stale index.
                 val queued = withTimeout(ADD_WAIT_MS) { client.state.first { s -> s.queue.any { it.key == key } } }
                 send(Play(queued.queue.indexOfLast { it.key == key }))
-                seekIfPartWay(positionMs) // after the play, never before it
+                seekIfPartWay(positionMs + if (localPlaying == true) clock() - startedAt else 0L) // after the play, never before it
             } catch (_: TimeoutCancellationException) {
                 lastKey = null // nothing came back; let the next start try again
             }
@@ -249,12 +276,15 @@ class RoomPlaybackMirror(
         when {
             newIds.size > oldIds.size && newIds.containsAll(oldIds) && isSubsequence(oldIds, newIds) -> {
                 val known = room.queue.mapTo(HashSet()) { it.key }
-                val added = event.items.filter { it.mediaId !in oldIds && keyOf(it) !in known }
-                if (added.isNotEmpty()) send(QueueAdd(added.map { it.ref(keyOf(it)) }))
+                val inserted = event.items.filter { it.mediaId !in oldIds }
+                scope.launch {
+                    val added = inserted.map { it to canonicalKey(it) }.filter { (_, k) -> k !in known }
+                    if (added.isNotEmpty()) send(QueueAdd(added.map { (t, k) -> t.ref(k) }))
+                }
             }
             newIds.size < oldIds.size && isSubsequence(newIds, oldIds) -> {
                 val at = old.filter { it.mediaId !in newIds }
-                    .map { gone -> room.queue.indexOfFirst { it.key == keyOf(gone) } }
+                    .map { gone -> knownKey(gone)?.let { k -> room.queue.indexOfFirst { it.key == k } } ?: -1 }
                     .filter { it >= 0 && it != room.index }
                 for (i in at.sortedDescending()) send(QueueRemove(i)) // highest first, so indices stay true
             }
@@ -272,5 +302,54 @@ class RoomPlaybackMirror(
         const val ADOPT_SEEK_MIN_MS = 2_000L
         const val SEEK_JUMP_MS = 1_000L
         const val ADD_WAIT_MS = 3_000L
+    }
+}
+
+/** Asks the session service which provider key an item is, so every phone and the bot can resolve it. */
+fun interface RoomKeyMatcher {
+    /** The provider key, or null when none matches (or the service cannot say). */
+    suspend fun match(track: LocalTrack): String?
+}
+
+/**
+ * `POST /match {title, artist, durationMs, isrc?}` on the session service; the answer carries the
+ * key as `key` (or `id` / `trackId`). Anything else, or a failure, is null: a value, never a throw.
+ */
+class HttpRoomKeyMatcher(
+    private val transport: `in`.melo.data.friends.FriendsTransport,
+    private val httpBase: String,
+    private val headers: () -> Map<String, String> = { emptyMap() },
+) : RoomKeyMatcher {
+    override suspend fun match(track: LocalTrack): String? = try {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("title", kotlinx.serialization.json.JsonPrimitive(track.title))
+            put("artist", kotlinx.serialization.json.JsonPrimitive(track.artist))
+            put("durationMs", kotlinx.serialization.json.JsonPrimitive(track.durationMs))
+            track.isrc?.takeIf { it.isNotBlank() }?.let { put("isrc", kotlinx.serialization.json.JsonPrimitive(it)) }
+        }.toString()
+        val reply = transport.send("POST", "${httpBase.trimEnd('/')}/match", headers(), body)
+        if (reply.code in 200..299) parseKey(reply.body) else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    companion object {
+        fun parseKey(body: String): String? = runCatching {
+            val obj = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+            listOf("key", "id", "trackId").firstNotNullOfOrNull {
+                (obj[it] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotBlank)
+            }
+        }.getOrNull()
+    }
+}
+
+/** Remembers each answer per media id for the session, a "no match" included, and joins a match already in flight. */
+class CachingKeyMatcher(private val scope: CoroutineScope, private val delegate: RoomKeyMatcher) : RoomKeyMatcher {
+    private val answers = HashMap<String, kotlinx.coroutines.Deferred<String?>>()
+    override suspend fun match(track: LocalTrack): String? {
+        val d = synchronized(answers) { answers.getOrPut(track.mediaId) { scope.async { delegate.match(track) } } }
+        return d.await()
     }
 }

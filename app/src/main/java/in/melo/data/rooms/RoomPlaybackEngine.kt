@@ -59,6 +59,9 @@ class RoomPlaybackEngine(
     private val clock: () -> Long = System::currentTimeMillis,
     initialNudgeMs: Long = 0,
     onNudgeChanged: (Long) -> Unit = {},
+    /** Gives an item the app plays a provider key the room can resolve (null: none). */
+    matcher: RoomKeyMatcher = RoomKeyMatcher { null },
+    private val warn: (String) -> Unit = {},
 ) {
     /** True once the room's current track is in the player; drift is only corrected from then on. */
     @Volatile private var ready = false
@@ -71,7 +74,18 @@ class RoomPlaybackEngine(
     private val echo = PlaybackEcho(clock)
     /** Media id → room key for items this engine loaded (the id a resolver gives need not contain the key). */
     private val appliedKeys = HashMap<String, String>()
-    private val mirror = RoomPlaybackMirror(scope, client, player.events, echo, { appliedKeys[it] }, clock)
+    /**
+     * Room keys no provider could be found for, mapped to the media id this phone plays them from
+     * (its own stream, e.g. YouTube). They are never loaded from the room: no retry, no skip notice, no pause.
+     */
+    private val localOnly = HashMap<String, String>()
+    private val mirror = RoomPlaybackMirror(
+        scope, client, player.events, echo, { appliedKeys[it] }, clock,
+        matcher = matcher,
+        onUnmatched = { key, mediaId ->
+            if (localOnly.put(key, mediaId) == null) warn("no provider match for $key; the room cannot play it, this phone keeps its own stream")
+        },
+    )
 
     /** The next queue entry, resolved in the background: one entry, keyed by track key. */
     private class Warm(val key: String, val at: Long, val result: Deferred<ResolvedTrack?>)
@@ -101,7 +115,7 @@ class RoomPlaybackEngine(
         mirror.stop(); echo.clear(); appliedKeys.clear()
         eventJob?.cancel(); eventJob = null
         loadJob?.cancel(); loadJob = null
-        ready = false; loadedKey = null; unresolvable.clear()
+        ready = false; loadedKey = null; unresolvable.clear(); localOnly.clear()
         dropWarm()
         runCatching { player.setPlaying(false) }
         controller.leave()
@@ -142,11 +156,21 @@ class RoomPlaybackEngine(
             return
         }
         when {
+            track.key != loadedKey && isOwnStream(track.key) -> {
+                // This phone's own stream of a track the room cannot resolve: leave the player alone.
+                loadJob?.cancel(); loadedKey = track.key; ready = false; controller.setSkipped(null)
+            }
             track.key != loadedKey -> load(track)
+            track.key in localOnly -> Unit
             event is TrackMessage -> if (track.key in unresolvable) load(track) else restart(room)
             else -> applyTransport(room)
         }
         if (ready) prefetchNext(room) // a queue change can change what is next
+    }
+
+    private fun isOwnStream(key: String): Boolean {
+        val mediaId = localOnly[key] ?: return false
+        return player.currentMediaId() == mediaId
     }
 
     private fun applyPlaying(playing: Boolean) { echo.expectPlaying(playing); player.setPlaying(playing) }

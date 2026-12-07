@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,6 +25,7 @@ private class AppPlayer(private val clock: () -> Long, private val startWith: Li
     /** What the player reports the moment it is listened to (the poller's first sight of what already plays). */
     override val events get() = kotlinx.coroutines.flow.flow { startWith.forEach { emit(it) }; bus.collect { emit(it) } }
     var mediaId: String? = null
+    val loads = mutableListOf<String>()
     private var base = 0L
     private var since = 0L
     private var playing = false
@@ -37,7 +39,7 @@ private class AppPlayer(private val clock: () -> Long, private val startWith: Li
 
     // Engine-driven: the real player reports these too.
     override fun load(track: ResolvedTrack, startMs: Long, play: Boolean) {
-        mediaId = track.mediaId; base = startMs; since = clock(); playing = play
+        mediaId = track.mediaId; loads += track.mediaId; base = startMs; since = clock(); playing = play
         bus.tryEmit(LocalEvent.ItemStarted(LocalTrack(track.mediaId, track.title, track.artist, durationMs = track.durationMs)))
         bus.tryEmit(LocalEvent.Playing(play))
         bus.tryEmit(LocalEvent.Seeked(startMs))
@@ -64,7 +66,7 @@ class RoomMirrorTest {
 
     private val resolver = RoomTrackResolver { t -> ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs) }
 
-    private fun TestScope.peer(server: FakeSessionServer, name: String, startWith: List<LocalEvent> = emptyList()): Peer {
+    private fun TestScope.peer(server: FakeSessionServer, name: String, startWith: List<LocalEvent> = emptyList(), matcher: RoomKeyMatcher = RoomKeyMatcher { null }): Peer {
         val sent = mutableListOf<ClientMessage>()
         val recording = RoomConnector { url, block ->
             server.connector.connect(url) { s ->
@@ -81,7 +83,7 @@ class RoomMirrorTest {
         val clock = { testScheduler.currentTime }
         val client = RoomClient(backgroundScope, "wss://h", "ROOM", name, "id-$name", recording, clock = clock)
         val player = AppPlayer(clock, startWith)
-        val engine = RoomPlaybackEngine(backgroundScope, client, player, resolver, clock)
+        val engine = RoomPlaybackEngine(backgroundScope, client, player, resolver, clock, matcher = matcher)
         engine.start()
         return Peer(client, engine, player, sent)
     }
@@ -249,7 +251,7 @@ class RoomMirrorTest {
         host.player.bus.tryEmit(LocalEvent.QueueChanged(listOf(ytm1), ytm1.mediaId)); runCurrent()
         host.sent.clear()
         host.player.bus.tryEmit(LocalEvent.QueueChanged(listOf(ytm1, ytm2), ytm1.mediaId)); settle()
-        assertEquals(listOf<ClientMessage>(QueueAdd(listOf(ytm2.ref()))), host.sent); host.sent.clear()
+        assertEquals(listOf<ClientMessage>(QueueAdd(listOf(ytm2.ref(ytm2.mediaId)))), host.sent); host.sent.clear()
         host.player.bus.tryEmit(LocalEvent.QueueChanged(listOf(ytm1), ytm1.mediaId)); settle()
         assertEquals(listOf<ClientMessage>(QueueRemove(1)), host.sent)
     }
@@ -292,5 +294,108 @@ class RoomMirrorStatsTest {
         host.start(); runCurrent(); guest.start(); mirror.start(); runCurrent()
         bus.tryEmit(LocalEvent.Playing(false)); bus.tryEmit(LocalEvent.Seeked(5000)); runCurrent()
         assertEquals(MirrorStats(sent = 0, seen = 2, last = "Seeked"), mirror.stats.value)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RoomKeyMatchTest {
+    private val yt = LocalTrack("ytm://track/aaa", "There She Goes", "The La's", durationMs = 160_000)
+    private val resolver = RoomTrackResolver { t -> if (t.key.startsWith("ytm:")) null else ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs) }
+
+    private class Peer(val client: RoomClient, val engine: RoomPlaybackEngine, val player: AppPlayer, val sent: MutableList<ClientMessage>)
+
+    private fun TestScope.peer(matcher: RoomKeyMatcher): Peer {
+        val server = FakeSessionServer({ testScheduler.currentTime })
+        val sent = mutableListOf<ClientMessage>()
+        val recording = RoomConnector { url, block ->
+            server.connector.connect(url) { s ->
+                block(object : RoomSession {
+                    override suspend fun send(text: String) {
+                        runCatching { RoomJson.json.decodeFromString(ClientMessage.serializer(), text) }.getOrNull()
+                            ?.takeIf { it !is Ping && it !is Hello }?.let { sent += it }
+                        s.send(text)
+                    }
+                    override suspend fun receive(onText: suspend (String) -> Unit) = s.receive(onText)
+                })
+            }
+        }
+        val clock = { testScheduler.currentTime }
+        val client = RoomClient(backgroundScope, "wss://h", "ROOM", "host", "id-host", recording, clock = clock)
+        val player = AppPlayer(clock)
+        val engine = RoomPlaybackEngine(backgroundScope, client, player, resolver, clock, matcher = matcher)
+        engine.start()
+        return Peer(client, engine, player, sent)
+    }
+
+    private fun TestScope.settle(ms: Long = 2_000) { advanceTimeBy(ms); runCurrent() }
+
+    @Test fun aYoutubeIdIsMatchedAndSentAsTheProviderKey() = runTest {
+        var asked: LocalTrack? = null
+        val host = peer { asked = it; "qobuz:77" }
+        runCurrent(); host.player.userPlays(yt); settle()
+        assertEquals("There She Goes", asked?.title)
+        assertEquals("qobuz:77", (host.sent.filterIsInstance<QueueAdd>().single()).tracks.single().key)
+        assertEquals(1, host.sent.count { it is Play })
+    }
+
+    @Test fun theSameIdTwiceAsksOnceForAnAnswerAndForANoAnswer() = runTest {
+        var asks = 0
+        val matcher = CachingKeyMatcher(backgroundScope, { asks++; if (it.mediaId.endsWith("aaa")) "qobuz:1" else null })
+        val host = peer(matcher); runCurrent()
+        val other = LocalTrack("ytm://track/zzz", "Nope", "X", durationMs = 1000)
+        host.player.userPlays(yt); settle(); host.player.userPlays(other); settle(5_000)
+        host.player.userPlays(yt); settle(5_000); host.player.userPlays(other); settle(5_000)
+        assertEquals(2, asks) // one per media id, the miss included
+    }
+
+    @Test fun aMissMarksTheKeyUnresolvableAndTheEngineNeverReloadsIt() = runTest {
+        val host = peer { null }
+        runCurrent(); host.player.userPlays(yt); settle(15_000)
+        assertEquals("ytm://track/aaa", (host.sent.filterIsInstance<QueueAdd>().single()).tracks.single().key) // the raw key at least gives the room an entry
+        assertTrue(host.player.loads.isEmpty()) // no load, so no retry loop
+        assertEquals("ytm://track/aaa", host.player.mediaId) // still its own stream
+        assertTrue(host.player.isPlaying())
+        assertNull(host.engine.ui.value.skippedTitle)
+        assertEquals(1, host.sent.count { it is QueueAdd })
+    }
+
+    @Test fun aProviderKeyIsSentUnchangedWithoutAsking() = runTest {
+        var asks = 0
+        val host = peer { asks++; "never" }
+        runCurrent(); host.player.userPlays(LocalTrack("addon:qobuz:123", "Q", "A", durationMs = 1000)); settle()
+        assertEquals(0, asks)
+        assertEquals("123", host.sent.filterIsInstance<QueueAdd>().single().tracks.single().key)
+    }
+
+    @Test fun localPlaybackKeepsPlayingWhileTheMatchIsPending() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<String?>()
+        val host = peer { gate.await() }
+        runCurrent(); host.player.userPlays(yt, atMs = 0); settle(3_000)
+        assertTrue(host.player.isPlaying())
+        assertTrue(host.sent.isEmpty()) // nothing to the room yet
+        gate.complete("qobuz:9"); settle()
+        assertEquals(listOf("QueueAdd", "Play", "Seek"), host.sent.map { it::class.simpleName }) // 3 s in by now
+        assertTrue(host.player.isPlaying())
+    }
+}
+
+class HttpRoomKeyMatcherTest {
+    private val t = LocalTrack("ytm://track/a", "Title", "Artist", durationMs = 123_000, isrc = "GBAAA0000001")
+
+    @Test fun postsTheTrackAndReadsTheKey() = kotlinx.coroutines.runBlocking {
+        var seen: Triple<String, String, String?>? = null
+        val m = HttpRoomKeyMatcher({ method, url, _, body -> seen = Triple(method, url, body); `in`.melo.data.friends.HttpReply(200, """{"key":"qobuz:5"}""") }, "https://h/")
+        assertEquals("qobuz:5", m.match(t))
+        assertEquals("POST", seen!!.first); assertEquals("https://h/match", seen!!.second)
+        val body = kotlinx.serialization.json.Json.parseToJsonElement(seen!!.third!!) as kotlinx.serialization.json.JsonObject
+        assertEquals("Title", (body["title"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("123000", (body["durationMs"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("GBAAA0000001", (body["isrc"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    @Test fun aMissOrAFailureIsNull() = kotlinx.coroutines.runBlocking {
+        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> `in`.melo.data.friends.HttpReply(404, "{}") }, "https://h").match(t))
+        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> error("offline") }, "https://h").match(t))
+        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> `in`.melo.data.friends.HttpReply(200, "<html>") }, "https://h").match(t))
     }
 }

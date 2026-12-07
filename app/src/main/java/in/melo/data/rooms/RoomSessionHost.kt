@@ -81,6 +81,13 @@ object RoomSessionHost {
             scope, client, roomPlayer ?: NoPlayer, AddonRoomTrackResolver(app),
             initialNudgeMs = prefs.nudgeMs(room),
             onNudgeChanged = { prefs.setNudgeMs(room, it) },
+            matcher = CachingKeyMatcher(
+                ioScope,
+                HttpRoomKeyMatcher(`in`.melo.data.friends.KtorFriendsTransport(), RoomEndpoint.HTTP_BASE) {
+                    identity?.deviceToken?.let { mapOf("X-Device-Token" to it) }.orEmpty()
+                },
+            ),
+            warn = { android.util.Log.w("RoomSessionHost", it) },
         )
         engine = created
         selection.clear(); _selected.value = null
