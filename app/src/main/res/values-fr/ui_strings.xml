@@ -650,6 +650,7 @@
     <string name="bot_not_following">Ne suit pas ce salon</string>
     <string name="bot_volume">Volume du bot</string>
     <string name="bot_mute">Couper le bot</string>
+    <string name="app_mute">Couper l’appli (ce téléphone seulement)</string>
     <string name="bot_start">Démarrer le bot</string>
     <string name="bot_stop">Arrêter le bot</string>
     <string name="bot_err_not_host">Seul l\'hôte peut contrôler le bot.</string>

@@ -647,6 +647,7 @@
     <string name="bot_not_following">Folgt diesem Raum nicht</string>
     <string name="bot_volume">Bot-Lautstärke</string>
     <string name="bot_mute">Bot stummschalten</string>
+    <string name="app_mute">App stummschalten (nur dieses Telefon)</string>
     <string name="bot_start">Bot starten</string>
     <string name="bot_stop">Bot stoppen</string>
     <string name="bot_err_not_host">Nur der Host kann den Bot steuern.</string>

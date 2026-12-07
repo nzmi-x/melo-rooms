@@ -650,6 +650,7 @@
     <string name="bot_not_following">Non segue questa stanza</string>
     <string name="bot_volume">Volume del bot</string>
     <string name="bot_mute">Silenzia bot</string>
+    <string name="app_mute">Silenzia l’app (solo questo telefono)</string>
     <string name="bot_start">Avvia bot</string>
     <string name="bot_stop">Ferma bot</string>
     <string name="bot_err_not_host">Solo l\'host può controllare il bot.</string>

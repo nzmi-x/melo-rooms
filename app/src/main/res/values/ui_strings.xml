@@ -649,6 +649,7 @@
     <string name="bot_not_following">Not following this room</string>
     <string name="bot_volume">Bot volume</string>
     <string name="bot_mute">Mute bot</string>
+    <string name="app_mute">Mute app (this phone only)</string>
     <string name="bot_start">Start bot</string>
     <string name="bot_stop">Stop bot</string>
     <string name="bot_err_not_host">Only the host can control the bot.</string>

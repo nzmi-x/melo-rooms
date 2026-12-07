@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.melo.R
+import `in`.melo.data.rooms.AppMute
 import `in`.melo.data.rooms.BotCardModel
 import `in`.melo.data.rooms.ClockLine
 import `in`.melo.data.rooms.LinkStatus
@@ -281,6 +282,14 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                     } else {
                         Text("${stringResource(R.string.bot_volume)}: ${model.volume}%" + if (model.muted) " · ${stringResource(R.string.bot_mute)}" else "",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (AppMute.available(bot, currentRoom)) {
+                    val appMuted by RoomSessionHost.appMuted.collectAsStateWithLifecycle()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(stringResource(R.string.app_mute), style = MaterialTheme.typography.bodyLarge)
+                        Switch(checked = appMuted, onCheckedChange = { RoomSessionHost.setAppMuted(it) })
                     }
                 }
                 when (model.toggle) {

@@ -57,6 +57,10 @@ object RoomSessionHost {
     /** A track the server refused, for a snackbar. */
     val trackRejections: SharedFlow<String> = _trackRejections.asSharedFlow()
 
+    private val _appMuted = MutableStateFlow(false)
+    /** This phone's own output is silenced (the room keeps playing); scoped to the room joined, never the bot's mute. */
+    val appMuted: StateFlow<Boolean> = _appMuted.asStateFlow()
+
     private var engine: RoomPlaybackEngine? = null
     private var botJob: Job? = null
     private var volume: BotVolumeCoalescer? = null
@@ -104,6 +108,7 @@ object RoomSessionHost {
         mirror = scope.launch {
             created.ui.collect {
                 _ui.value = it
+                if (_appMuted.value && AppMute.mustClear(it)) setAppMuted(false)
                 // A refreshed list keeps the pick while that channel is still on it.
                 selection.reconcile(it.bot?.channels.orEmpty()); _selected.value = selection.selectedId
             }
@@ -123,6 +128,7 @@ object RoomSessionHost {
         RoomEndpoint.create().onSuccess { join(context, it) }
 
     fun leave() {
+        setAppMuted(false)
         if (engine != null) `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(false)
         engine?.leave()
         mirror?.cancel(); mirror = null
@@ -146,6 +152,12 @@ object RoomSessionHost {
         if (selection.select(id, _ui.value.bot?.channels.orEmpty())) _selected.value = selection.selectedId
     }
     fun botStop() { engine?.transport(BotStop) }
+    /** Local only: sends nothing to the room or the bot. Ignored (and off) unless the bot follows this room. */
+    fun setAppMuted(muted: Boolean) {
+        val on = AppMute.effective(muted, engine != null, _ui.value.bot)
+        _appMuted.value = on
+        `in`.melo.playback.audio.LocalOutputMute.set(on)
+    }
     fun botMute(muted: Boolean) { engine?.transport(BotMute(muted)) }
     /** Call when the slider is released; rapid releases collapse into the last. */
     fun botVolume(percent: Int) { volume?.submit(percent) }

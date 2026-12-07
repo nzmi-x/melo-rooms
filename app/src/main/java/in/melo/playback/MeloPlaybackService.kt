@@ -451,10 +451,10 @@ class MeloPlaybackService : MediaLibraryService() {
                     isAudible = audible)
                 // In front of everything else: a track the bit-perfect output can carry skips the DSP
                 // chain and Media3's sink altogether.
-                return BitPerfectRoutingSink(
+                return `in`.melo.playback.audio.MuteGateAudioSink(BitPerfectRoutingSink(
                     NormalizingAudioSink(precision, audible),
                     BitPerfectAudioSink(BitPerfectOutput.forContext(context), idleScheduler = AndroidIdleReleaseScheduler()),
-                )
+                ))
             }
         }
         return ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sources)
