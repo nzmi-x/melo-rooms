@@ -74,10 +74,14 @@ object AddonPresets {
 
     private fun sameAddress(a: String, b: String) = AddonUrls.same(a, b)
 
-    /** Whether [entry] is the origin: its address (token and all), or a copy an older build seeded under the origin's name on its host. */
+    /**
+     * Whether [entry] is the origin: its address, any other token on the origin's scheme, host and `/addon/` path
+     * (an older token is the same service), or a copy an older build seeded under the origin's name on its host.
+     */
     private fun isOrigin(entry: Installed): Boolean {
         val origin = all.first()
         return AddonUrls.same(entry.url, ORIGIN_URL) ||
+            AddonUrls.sameService(entry.url, ORIGIN_URL) ||
             (entry.name == origin.name && AddonUrls.hostOf(entry.url) == AddonUrls.hostOf(ORIGIN_URL))
     }
 
@@ -158,7 +162,26 @@ object AddonPresets {
         if (offered.isNotEmpty()) seen.markSeen(offered)
     }
 
-    /** The one call the app makes, from `MeloApplication.onCreate`: retire the old stock, then seed the origin. */
+    /**
+     * The one startup path, the same on a cold start and when it is triggered late: retire the old stock, seed,
+     * make sure the origin is there, and list it once. Does nothing (returns false) until the store [ready]
+     * says its saved list has been read, so it can never add the origin on top of copies about to appear.
+     * Running it again changes nothing.
+     */
+    @Synchronized
+    fun startup(
+        ready: () -> Boolean, registry: Registry, sink: Sink, seen: SeenStore, flag: DoneFlag, log: (String) -> Unit = {},
+    ): Boolean {
+        if (!ready()) return false
+        retireStock(registry, seen, flag)
+        seed(sink, seen)
+        ensureOrigin(sink, log)
+        val dropped = dedupe(registry)
+        if (dropped > 0) log("removed $dropped duplicate add-on entr${if (dropped == 1) "y" else "ies"}")
+        return true
+    }
+
+    /** The one call the app makes, from `MeloApplication.onCreate`. */
     fun seed(context: Context) {
         val store = AddonStore.get(context)
         val prefs = context.applicationContext.getSharedPreferences("melo_addon_presets", Context.MODE_PRIVATE)
@@ -170,15 +193,11 @@ object AddonPresets {
             override fun installed() = store.addons.value.map { Installed(it.id, it.url, it.name, it.enabled) }
             override fun remove(id: String) = store.remove(id)
         }
-        retireStock(
-            registry,
-            seenStore,
-            object : DoneFlag {
-                override var done: Boolean
-                    get() = prefs.getBoolean("stock_retired", false)
-                    set(value) { prefs.edit().putBoolean("stock_retired", value).apply() }
-            },
-        )
+        val flag = object : DoneFlag {
+            override var done: Boolean
+                get() = prefs.getBoolean("stock_retired", false)
+                set(value) { prefs.edit().putBoolean("stock_retired", value).apply() }
+        }
         val sink = object : Sink {
             override fun hasUrl(url: String) = store.hasUrl(url)
             override fun add(url: String, manifest: AddonManifest) { store.add(url, manifest) }
@@ -187,11 +206,9 @@ object AddonPresets {
                 store.reorder(listOf(added.id) + store.addons.value.map { it.id }.filter { it != added.id })
             }
         }
-        seed(sink, seenStore)
-        // After the seed, whatever it did or did not do: the origin must be there.
-        ensureOrigin(sink) { android.util.Log.w("MeloAddons", it) }
-        // …and listed once.
-        val dropped = dedupe(registry)
-        if (dropped > 0) android.util.Log.w("MeloAddons", "removed $dropped duplicate add-on entr${if (dropped == 1) "y" else "ies"}")
+        // Runs now when the store has read its list, else the moment it has; never against an unread store.
+        store.whenLoaded {
+            startup({ store.isLoaded }, registry, sink, seenStore, flag) { android.util.Log.w("MeloAddons", it) }
+        }
     }
 }

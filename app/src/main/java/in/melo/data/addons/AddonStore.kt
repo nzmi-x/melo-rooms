@@ -44,6 +44,24 @@ class AddonStore private constructor(context: Context) {
     private val _addons = MutableStateFlow(load())
     val addons: StateFlow<List<AddonConfig>> = _addons.asStateFlow()
 
+    private val pending = mutableListOf<() -> Unit>()
+
+    /** True once the saved list has been read (and its copies collapsed). */
+    @Volatile var isLoaded: Boolean = false
+        private set
+
+    init {
+        // The read above is part of construction; anything that asked to wait for it runs now, once.
+        val waiting = synchronized(pending) { isLoaded = true; pending.toList().also { pending.clear() } }
+        waiting.forEach { it() }
+    }
+
+    /** Runs [action] once the saved list has been read: at once when it has, else the moment it is. */
+    fun whenLoaded(action: () -> Unit) {
+        val now = synchronized(pending) { if (isLoaded) true else { pending += action; false } }
+        if (now) action()
+    }
+
     private val clients = HashMap<String, AddonClient>()
 
     /** The enabled add-ons, best first. */
