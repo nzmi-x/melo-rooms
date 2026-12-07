@@ -333,6 +333,12 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
             }
         }
         scope.launch {
+            // A song becoming current warms the twenty after it; nothing waits on it.
+            model.player.state.map { it.track }.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { track ->
+                runCatching { `in`.melo.data.warm.WarmHost.lookAhead(track, model.player.state.value.queue) }
+            }
+        }
+        scope.launch {
             stablePlayerState.map { it.currentSong }.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { song ->
                 mutableSlice.value = FullPlayerSlice()
                 val art = song?.albumArtUriString

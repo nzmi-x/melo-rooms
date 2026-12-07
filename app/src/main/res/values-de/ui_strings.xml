@@ -652,6 +652,9 @@
     <string name="bot_err_not_host">Nur der Host kann den Bot steuern.</string>
     <string name="bot_err_no_bot">Dieser Raum hat keinen Bot.</string>
     <string name="rooms_clock_offset">Uhrversatz: %d ms</string>
+    <string name="prefetch_title">Meine Playlists vorladen</string>
+    <string name="prefetch_subtitle">Macht die Titel geöffneter Playlists und Alben auf dem Server verlustfrei, bevor du einen antippst. Gesendet werden nur Titel und Künstler.</string>
+    <string name="prefetch_status">Vorladen: %1$d wartend · %2$d aktiv · %3$d fertig · %4$d fehlgeschlagen</string>
     <string name="rooms_player_link_ok">Player-Verbindung: verbunden</string>
     <string name="rooms_player_link_connecting">Player-Verbindung: wird aufgebaut …</string>
     <string name="rooms_player_link_failed">Player-Verbindung fehlgeschlagen: %s</string>

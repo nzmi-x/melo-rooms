@@ -654,6 +654,9 @@
     <string name="bot_err_not_host">Only the host can control the bot.</string>
     <string name="bot_err_no_bot">This room has no bot.</string>
     <string name="rooms_clock_offset">Clock offset: %d ms</string>
+    <string name="prefetch_title">Prefetch my playlists</string>
+    <string name="prefetch_subtitle">Make the songs of playlists and albums you open lossless on the server before you tap one. Only titles and artists are sent.</string>
+    <string name="prefetch_status">Prefetch: %1$d queued · %2$d active · %3$d done · %4$d failed</string>
     <string name="rooms_player_link_ok">Player link: connected</string>
     <string name="rooms_player_link_connecting">Player link: connecting…</string>
     <string name="rooms_player_link_failed">Player link failed: %s</string>

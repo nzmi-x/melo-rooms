@@ -655,6 +655,9 @@
     <string name="bot_err_not_host">Solo el anfitrión puede controlar el bot.</string>
     <string name="bot_err_no_bot">Esta sala no tiene bot.</string>
     <string name="rooms_clock_offset">Desfase del reloj: %d ms</string>
+    <string name="prefetch_title">Precargar mis listas</string>
+    <string name="prefetch_subtitle">Prepara en calidad sin pérdida, en el servidor, las canciones de las listas y álbumes que abres. Solo se envían títulos y artistas.</string>
+    <string name="prefetch_status">Precarga: %1$d en cola · %2$d activas · %3$d hechas · %4$d fallidas</string>
     <string name="rooms_player_link_ok">Enlace del reproductor: conectado</string>
     <string name="rooms_player_link_connecting">Enlace del reproductor: conectando…</string>
     <string name="rooms_player_link_failed">Falló el enlace del reproductor: %s</string>

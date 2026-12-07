@@ -821,6 +821,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
     val conversion = mutableConversion.asStateFlow()
 
     init {
+        `in`.melo.data.warm.WarmHost.init(app)
         `in`.melo.playback.AutoBridge.tracksOf = { item -> tracksOf(item) }
         `in`.melo.playback.AutoBridge.isFavorite = { id -> id in savedIds.value || youTubeLikes.value.any { it.id == id } }
         `in`.melo.playback.AutoBridge.toggleFavorite = { item -> toggleFavorite(item) }
@@ -1023,6 +1024,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
                 installLibrary(result, false)
                 saveLibrary()
                 withContext(BackgroundRequests) { completeSavedTracks(source) }
+                `in`.melo.data.warm.WarmHost.sweep(mutableLibrary.value.content?.savedTracks.orEmpty())
                 keepCatalogAvailable()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (auth: SpotifyAuthRequired) { accountLost(auth) }

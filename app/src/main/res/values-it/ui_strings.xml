@@ -655,6 +655,9 @@
     <string name="bot_err_not_host">Solo l\'host può controllare il bot.</string>
     <string name="bot_err_no_bot">Questa stanza non ha un bot.</string>
     <string name="rooms_clock_offset">Scarto dell\'orologio: %d ms</string>
+    <string name="prefetch_title">Precarica le mie playlist</string>
+    <string name="prefetch_subtitle">Prepara in qualità lossless, sul server, i brani delle playlist e degli album che apri. Vengono inviati solo titoli e artisti.</string>
+    <string name="prefetch_status">Precaricamento: %1$d in coda · %2$d attivi · %3$d completati · %4$d falliti</string>
     <string name="rooms_player_link_ok">Collegamento al player: connesso</string>
     <string name="rooms_player_link_connecting">Collegamento al player: connessione…</string>
     <string name="rooms_player_link_failed">Collegamento al player non riuscito: %s</string>

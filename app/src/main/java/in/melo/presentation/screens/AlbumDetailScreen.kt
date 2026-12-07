@@ -105,6 +105,7 @@ fun AlbumDetailScreen(
     val stablePlayerState by ui.stablePlayerState.collectAsStateWithLifecycle()
     LaunchedEffect(item.id) { model.loadDetail(item) }
     val detail = details[item.id]
+    LaunchedEffect(item.id, detail?.content?.tracks?.isNotEmpty()) { detail?.content?.tracks?.let { `in`.melo.data.warm.WarmHost.opened(it) } }
     val current = detail?.content?.item ?: item
     var selectedSong by remember { mutableStateOf<Song?>(null) }
     val songs = remember(detail?.content?.tracks, saved) {

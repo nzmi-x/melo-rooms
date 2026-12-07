@@ -105,6 +105,8 @@ fun PlaylistDetailScreen(model: MeloModel, navController: NavHostController, pla
     }
     val detail = details[playlistId]
     val content = detail?.content
+    // Opening a playlist warms its first hundred songs on the server (once per session; nothing waits on it).
+    LaunchedEffect(playlistId, content?.tracks?.isNotEmpty()) { content?.tracks?.let { `in`.melo.data.warm.WarmHost.opened(it) } }
     val current = content?.item ?: item
     var sort by remember(playlistId) { mutableStateOf(ui.playlistSort(playlistId)) }
     var sortMenu by remember { mutableStateOf(false) }

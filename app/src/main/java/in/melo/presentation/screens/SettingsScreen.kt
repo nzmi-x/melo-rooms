@@ -208,6 +208,7 @@ private fun SettingsOverview(model: MeloModel, navController: NavHostController)
         )
     }
     OfflineModeGroup(model)
+    PrefetchGroup()
     SettingsSection(title = stringResource(R.string.settings_group_connections)) {
         CategoryRow(stringResource(R.string.settings_addons_title), stringResource(R.string.settings_addons_subtitle), MeloIcons.Link) { open("addons") }
         CategoryRow(stringResource(R.string.scrobbling_title), stringResource(R.string.scrobbling_subtitle), MeloIcons.ShowChart) { open("scrobbling") }
@@ -244,6 +245,7 @@ private fun SettingsSearchResults(model: MeloModel, navController: NavHostContro
             )
         }) {
             OfflineModeGroup(model)
+            PrefetchGroup()
             StreamingQualitySection(model)
             AccountSettings(model, navController)
             AddonsSettings(model, navController)
@@ -270,6 +272,31 @@ private fun OfflineModeGroup(model: MeloModel) {
         SwitchSettingItem(stringResource(R.string.offline_mode_title), stringResource(R.string.offline_mode_description), settings.offlineMode,
             { enabled -> model.ui.updateSettings { it.copy(offlineMode = enabled) } },
             leadingIcon = { Icon(MeloIcons.Download, null, tint = MaterialTheme.colorScheme.onSurface) })
+    }
+}
+
+/** "Prefetch my playlists", with the origin's warm status under it (muted) while it is on. */
+@Composable
+private fun PrefetchGroup() {
+    val on by `in`.melo.data.warm.WarmHost.enabled.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf<`in`.melo.data.warm.WarmStatus?>(null) }
+    androidx.compose.runtime.LaunchedEffect(on) {
+        status = null
+        while (on) {
+            status = `in`.melo.data.warm.WarmHost.status()
+            kotlinx.coroutines.delay(15_000)
+        }
+    }
+    `in`.melo.presentation.components.MeloGroupedList {
+        SwitchSettingItem(stringResource(R.string.prefetch_title), stringResource(R.string.prefetch_subtitle), on,
+            { `in`.melo.data.warm.WarmHost.setEnabled(it) },
+            leadingIcon = { Icon(MeloIcons.Download, null, tint = MaterialTheme.colorScheme.onSurface) })
+    }
+    status?.takeIf { on }?.let {
+        Text(
+            stringResource(R.string.prefetch_status, it.queued, it.active, it.done, it.failed),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
