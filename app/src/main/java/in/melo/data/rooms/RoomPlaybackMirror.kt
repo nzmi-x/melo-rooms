@@ -1,0 +1,231 @@
+/*
+ * Copyright (C) 2026 Melo Project
+ *
+ * Licensed under the GNU General Public License, version 3 or later.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.gnu.org/licenses/gpl-3.0.html
+ */
+package `in`.melo.data.rooms
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.math.abs
+
+/** One track as the app's player knows it, before it becomes a room [TrackRef]. */
+data class LocalTrack(
+    val mediaId: String,
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val durationMs: Long = 0,
+) {
+    /**
+     * The room key: an add-on row's own track id (what the origin add-on lists it under, so
+     * every phone resolves it first), otherwise the item's id as it is.
+     */
+    fun key(): String = `in`.melo.data.addons.AddonUris.split(mediaId)?.second ?: mediaId
+
+    fun ref(key: String = key()) = TrackRef(
+        key = key, durationMs = durationMs,
+        title = title.ifBlank { null }, artist = artist.ifBlank { null }, album = album.ifBlank { null },
+    )
+}
+
+/** What happened in the app-wide player, wherever it was started from. */
+sealed interface LocalEvent {
+    /** A different item became current (a tap, next, previous, an auto-advance). Repeats of one item are not sent. */
+    data class ItemStarted(val track: LocalTrack) : LocalEvent
+    /** Play-when-ready changed. */
+    data class Playing(val playing: Boolean) : LocalEvent
+    /** A user seek inside the current item. */
+    data class Seeked(val positionMs: Long) : LocalEvent
+    /** The player's queue changed; [current] is the playing item's id. */
+    data class QueueChanged(val items: List<LocalTrack>, val current: String?) : LocalEvent
+}
+
+/**
+ * What this phone itself just told its player to do, so the player's report of it is not sent
+ * back to the room as if the listener had done it. Each expectation is used up by its first
+ * matching event and lapses after [WINDOW_MS].
+ */
+class PlaybackEcho(private val clock: () -> Long) {
+    private class Expect<T>(val value: T, val until: Long)
+    private var playing: Expect<Boolean>? = null
+    private var seek: Expect<Long>? = null
+    private var item: Expect<String>? = null
+
+    fun expectPlaying(p: Boolean) { playing = Expect(p, clock() + WINDOW_MS) }
+    fun expectSeek(positionMs: Long) { seek = Expect(positionMs, clock() + WINDOW_MS) }
+    fun expectItem(mediaId: String) { item = Expect(mediaId, clock() + ITEM_WINDOW_MS) }
+
+    fun consumePlaying(p: Boolean): Boolean {
+        val e = playing ?: return false
+        if (clock() > e.until) { playing = null; return false }
+        if (e.value != p) return false
+        playing = null; return true
+    }
+
+    fun consumeSeek(positionMs: Long): Boolean {
+        val e = seek ?: return false
+        if (clock() > e.until) { seek = null; return false }
+        if (abs(e.value - positionMs) > SEEK_TOLERANCE_MS) return false
+        seek = null; return true
+    }
+
+    fun consumeItem(mediaId: String): Boolean {
+        val e = item ?: return false
+        if (clock() > e.until) { item = null; return false }
+        if (e.value != mediaId) return false
+        item = null; return true
+    }
+
+    fun clear() { playing = null; seek = null; item = null }
+
+    companion object {
+        const val WINDOW_MS = 1_500L
+        const val ITEM_WINDOW_MS = 5_000L
+        const val SEEK_TOLERANCE_MS = 1_000L
+    }
+}
+
+/**
+ * While this phone hosts a room, what the listener does in the app (play a song from Home,
+ * pause, seek, skip, queue something) is sent to the room whatever screen it came from.
+ *
+ *  - item started → `queue.add` when its key is not in the room, then `play(index)`; a key
+ *    already current sends nothing, one already queued sends `play(index)`;
+ *  - pause / resume → `pause` / `resume`, only when the room is not already in that state;
+ *  - seek more than [SEEK_JUMP_MS] from where the room is → `seek`;
+ *  - items inserted into (or removed from) the player's queue around the current one → `queue.add` / `queue.remove`.
+ *
+ * Nothing is sent by a guest, for an echo of this phone's own player commands ([PlaybackEcho]),
+ * or after [stop]. A guest's local controls stay direct play.
+ */
+class RoomPlaybackMirror(
+    private val scope: CoroutineScope,
+    private val client: RoomClient,
+    private val events: Flow<LocalEvent>,
+    private val echo: PlaybackEcho,
+    /** The room key of an item this engine loaded itself (its media id differs from the key). */
+    private val keyOfApplied: (String) -> String?,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private var job: Job? = null
+    private var startJob: Job? = null
+    private var lastKey: String? = null
+    private var lastStartAt = Long.MIN_VALUE
+    private var localKey: String? = null
+    private var previous: List<LocalTrack> = emptyList()
+
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch { events.collect { runCatching { handle(it) } } }
+    }
+
+    fun stop() {
+        job?.cancel(); job = null
+        startJob?.cancel(); startJob = null
+        lastKey = null; lastStartAt = Long.MIN_VALUE; localKey = null; previous = emptyList()
+    }
+
+    private fun room() = client.state.value
+    private fun isHost(r: RoomState) = r.you != null && r.you == r.hostId
+
+    private fun handle(event: LocalEvent) {
+        val room = room()
+        if (!isHost(room)) {
+            if (event is LocalEvent.QueueChanged) previous = event.items // stay current for when this phone becomes host
+            return
+        }
+        when (event) {
+            is LocalEvent.ItemStarted -> itemStarted(event.track, room)
+            is LocalEvent.Playing -> playing(event.playing, room)
+            is LocalEvent.Seeked -> seeked(event.positionMs, room)
+            is LocalEvent.QueueChanged -> queueChanged(event, room)
+        }
+    }
+
+    private fun keyOf(track: LocalTrack) = keyOfApplied(track.mediaId) ?: track.key()
+
+    private fun itemStarted(track: LocalTrack, room: RoomState) {
+        if (echo.consumeItem(track.mediaId)) { localKey = keyOf(track); return }
+        val key = keyOf(track)
+        localKey = key
+        val now = clock()
+        if (key == lastKey && now - lastStartAt < DEDUPE_MS) return
+        lastKey = key; lastStartAt = now
+        if (room.queue.getOrNull(room.index)?.key == key) return // the room is already on it
+        val at = room.queue.indexOfFirst { it.key == key }
+        startJob?.cancel()
+        if (at >= 0) { client.send(Play(at)); return }
+        client.send(QueueAdd(listOf(track.ref(key))))
+        // Play it where the server put it: wait for the queue that holds it, so rapid skips cannot aim at a stale index.
+        startJob = scope.launch {
+            try {
+                val queued = withTimeout(ADD_WAIT_MS) { client.state.first { s -> s.queue.any { it.key == key } } }
+                client.send(Play(queued.queue.indexOfLast { it.key == key }))
+            } catch (_: TimeoutCancellationException) {
+                lastKey = null // nothing came back; let the next start try again
+            }
+        }
+    }
+
+    private fun playing(playing: Boolean, room: RoomState) {
+        if (echo.consumePlaying(playing)) return
+        if (startJob?.isActive == true) return // the pending play answers this
+        if (room.index !in room.queue.indices) return
+        if (localKey != room.queue[room.index].key) return // not a room track
+        if (room.playing == playing) return
+        client.send(if (playing) Resume else Pause)
+    }
+
+    private fun seeked(positionMs: Long, room: RoomState) {
+        if (echo.consumeSeek(positionMs)) return
+        val current = room.queue.getOrNull(room.index) ?: return
+        if (localKey != current.key) return
+        val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(clock()))
+        if (abs(positionMs - target) <= SEEK_JUMP_MS) return
+        client.send(Seek(positionMs))
+    }
+
+    private fun queueChanged(event: LocalEvent.QueueChanged, room: RoomState) {
+        val old = previous
+        previous = event.items
+        // Only a pure insertion or pure removal around the same current item is a queue edit; a
+        // replaced list is a new playback, which the item-start path covers for its first item.
+        if (old.isEmpty() || event.items.isEmpty()) return
+        val oldIds = old.map { it.mediaId }
+        val newIds = event.items.map { it.mediaId }
+        when {
+            newIds.size > oldIds.size && newIds.containsAll(oldIds) && isSubsequence(oldIds, newIds) -> {
+                val known = room.queue.mapTo(HashSet()) { it.key }
+                val added = event.items.filter { it.mediaId !in oldIds && keyOf(it) !in known }
+                if (added.isNotEmpty()) client.send(QueueAdd(added.map { it.ref(keyOf(it)) }))
+            }
+            newIds.size < oldIds.size && isSubsequence(newIds, oldIds) -> {
+                val at = old.filter { it.mediaId !in newIds }
+                    .map { gone -> room.queue.indexOfFirst { it.key == keyOf(gone) } }
+                    .filter { it >= 0 && it != room.index }
+                for (i in at.sortedDescending()) client.send(QueueRemove(i)) // highest first, so indices stay true
+            }
+        }
+    }
+
+    private fun isSubsequence(small: List<String>, big: List<String>): Boolean {
+        var i = 0
+        for (x in big) if (i < small.size && small[i] == x) i++
+        return i == small.size
+    }
+
+    companion object {
+        const val DEDUPE_MS = 1_000L
+        const val SEEK_JUMP_MS = 1_000L
+        const val ADD_WAIT_MS = 3_000L
+    }
+}

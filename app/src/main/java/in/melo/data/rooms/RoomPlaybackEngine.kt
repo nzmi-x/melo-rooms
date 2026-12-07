@@ -39,6 +39,8 @@ interface RoomMediaPlayer : RoomPlayer {
     fun setPlaying(playing: Boolean)
     fun isPlaying(): Boolean
     fun currentMediaId(): String?
+    /** What happens in the app-wide player, for [RoomPlaybackMirror]; nothing by default. */
+    val events: kotlinx.coroutines.flow.Flow<LocalEvent> get() = kotlinx.coroutines.flow.emptyFlow()
 }
 
 /**
@@ -63,6 +65,12 @@ class RoomPlaybackEngine(
     private var eventJob: Job? = null
     private val unresolvable = HashSet<String>()
 
+    /** What this engine told the player to do, so the mirror does not send the player's report of it back. */
+    private val echo = PlaybackEcho(clock)
+    /** Media id → room key for items this engine loaded (the id a resolver gives need not contain the key). */
+    private val appliedKeys = HashMap<String, String>()
+    private val mirror = RoomPlaybackMirror(scope, client, player.events, echo, { appliedKeys[it] }, clock)
+
     /** The next queue entry, resolved in the background: one entry, keyed by track key. */
     private class Warm(val key: String, val at: Long, val result: Deferred<ResolvedTrack?>)
     private var warm: Warm? = null
@@ -81,10 +89,12 @@ class RoomPlaybackEngine(
                 }
             }
         }
+        mirror.start()
         controller.start()
     }
 
     fun leave() {
+        mirror.stop(); echo.clear(); appliedKeys.clear()
         eventJob?.cancel(); eventJob = null
         loadJob?.cancel(); loadJob = null
         ready = false; loadedKey = null; unresolvable.clear()
@@ -102,9 +112,9 @@ class RoomPlaybackEngine(
         val room = client.state.value
         if (room.you == null || room.you != room.hostId || !ready) return
         when (command) {
-            Pause -> player.setPlaying(false)
-            Resume -> player.setPlaying(true)
-            is Seek -> { player.seekToMs(command.positionMs); controller.noteSeek(clock()) }
+            Pause -> applyPlaying(false)
+            Resume -> applyPlaying(true)
+            is Seek -> { applySeek(command.positionMs); controller.noteSeek(clock()) }
             else -> Unit // play and skip are answered by a track event
         }
     }
@@ -122,7 +132,7 @@ class RoomPlaybackEngine(
         if (track == null) {
             if (loadedKey != null) {
                 loadJob?.cancel(); ready = false; loadedKey = null
-                player.setPlaying(false)
+                applyPlaying(false)
             }
             dropWarm()
             return
@@ -134,6 +144,9 @@ class RoomPlaybackEngine(
         }
         if (ready) prefetchNext(room) // a queue change can change what is next
     }
+
+    private fun applyPlaying(playing: Boolean) { echo.expectPlaying(playing); player.setPlaying(playing) }
+    private fun applySeek(positionMs: Long) { echo.expectSeek(positionMs); player.seekToMs(positionMs) }
 
     private fun dropWarm() { warm?.result?.cancel(); warm = null }
 
@@ -174,7 +187,7 @@ class RoomPlaybackEngine(
             if (resolved == null) {
                 unresolvable += track.key
                 controller.setSkipped(track.title ?: track.key)
-                player.setPlaying(false) // not the previous track's audio under this track's name
+                applyPlaying(false) // not the previous track's audio under this track's name
                 return@launch
             }
             unresolvable -= track.key
@@ -186,9 +199,11 @@ class RoomPlaybackEngine(
             if (player.currentMediaId() == resolved.mediaId) {
                 // Already the loaded item (e.g. a transient empty snapshot cleared our key): a seek, not a
                 // new item, so scrobbling and presence, which follow item changes, see no second play.
-                player.seekToMs(target)
-                player.setPlaying(room.playing)
+                applySeek(target)
+                applyPlaying(room.playing)
             } else {
+                appliedKeys[resolved.mediaId] = track.key
+                echo.expectItem(resolved.mediaId); echo.expectPlaying(room.playing); echo.expectSeek(target)
                 player.load(resolved, target, room.playing)
             }
             controller.noteSeek(now)
@@ -200,19 +215,19 @@ class RoomPlaybackEngine(
     /** The same track started again from the top. */
     private fun restart(room: RoomState) {
         if (!ready) return
-        player.seekToMs(0)
+        applySeek(0)
         controller.noteSeek(clock())
-        player.setPlaying(room.playing)
+        applyPlaying(room.playing)
     }
 
     private fun applyTransport(room: RoomState) {
         if (!ready) return
         val now = clock()
-        if (room.playing != player.isPlaying()) player.setPlaying(room.playing)
+        if (room.playing != player.isPlaying()) applyPlaying(room.playing)
         val actual = player.currentPositionMs() ?: return
         val target = SyncEngine.targetPosition(room, client.clockOffset.serverNow(now))
         (SyncEngine.decision(actual, target, seekInFlight = false) as? Decision.Seek)?.let {
-            player.seekToMs(it.positionMs)
+            applySeek(it.positionMs)
             controller.noteSeek(now)
         }
     }
