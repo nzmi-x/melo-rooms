@@ -130,12 +130,12 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         }
     }
     ui.friends.forEach { friend ->
-        FriendRow(friend, invited = friend.userId in ui.invited, onJoin = {
+        FriendRow(friend, invited = FriendsPresentation.invitedMarker(friend, ui.invited), onJoin = {
             ensureName {
                 val code = FriendsPresentation.joinRoom(friend)
                 joiningOwner = friend.userId
                 // A room that asks first is knocked on (internally by its code); every other room is entered by its owner.
-                if (FriendsPresentation.status(friend) == FriendStatus.AskFirst && code != null) wired.join.join(code)
+                if (FriendsPresentation.needsKnock(friend) && code != null) wired.join.join(code)
                 else RoomSessionHost.joinOwner(context, friend.userId)
             }
         })
@@ -223,7 +223,7 @@ private fun FriendRow(friend: Friend, invited: Boolean, onJoin: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (FriendsPresentation.canJoin(friend)) {
+            if (FriendsPresentation.showsJoin(friend)) {
                 MeloButton(stringResource(R.string.friends_join), onJoin, size = MeloButtonSize.Medium)
             }
         }

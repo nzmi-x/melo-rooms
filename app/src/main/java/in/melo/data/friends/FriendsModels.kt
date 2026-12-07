@@ -8,6 +8,7 @@
  */
 package `in`.melo.data.friends
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 enum class FriendPolicy(val wire: String) {
@@ -51,6 +52,26 @@ data class Listening(
     val positionMs: Long = 0,
 )
 
+/**
+ * The server's `joinable` field: a string (`open`, `knock`, `invite`, `closed`), or, from older servers, a bool
+ * (true reads as `open`, false as `closed`). Anything else reads as absent, and never fails the friends list.
+ */
+object EntrySerializer : kotlinx.serialization.KSerializer<String?> {
+    override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("entry", kotlinx.serialization.descriptors.PrimitiveKind.STRING)
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): String? {
+        val element = (decoder as? kotlinx.serialization.json.JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeString()
+        val primitive = element as? kotlinx.serialization.json.JsonPrimitive ?: return null
+        if (primitive is kotlinx.serialization.json.JsonNull) return null
+        primitive.booleanOrNull?.let { return if (it) "open" else "closed" }
+        return primitive.content.trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: String?) {
+        if (value == null) encoder.encodeString("") else encoder.encodeString(value)
+    }
+    private val kotlinx.serialization.json.JsonPrimitive.booleanOrNull: Boolean?
+        get() = if (isString) null else content.toBooleanStrictOrNull()
+}
+
 /** A friend's own room, by owner: no code is needed to join it (the code, if sent, is an internal fallback). */
 @Serializable
 data class FriendRoom(
@@ -58,8 +79,10 @@ data class FriendRoom(
     /** `public`, `ask` or `private`. */
     val policy: String? = null,
     val playing: Boolean = false,
-    /** The server's word on whether this listener may join now (private rooms: only when invited). */
-    val joinable: Boolean? = null,
+    /** How this listener gets in, from the server's `joinable`: `open` and `invite` join directly, `knock` asks first, `closed` cannot. */
+    @Serializable(with = EntrySerializer::class)
+    @SerialName("joinable")
+    val entry: String? = null,
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
@@ -94,18 +117,39 @@ object FriendsPresentation {
     /** Internal only: the code a knock is made on when the friend's room asks first. Never shown. */
     fun joinRoom(friend: Friend): String? = friend.room?.code?.takeIf(String::isNotBlank) ?: friend.listening?.roomCode
 
-    /** Join is offered when the server says the room is joinable (older servers: when the friend is in a room). */
-    fun canJoin(friend: Friend): Boolean = friend.room?.joinable ?: (friend.room != null || friend.listening != null)
+    /** A Join that enters the room directly: `open` and `invite` (and an older server's bool true, read as open). Never `knock`. */
+    fun canJoin(friend: Friend): Boolean {
+        val room = friend.room ?: return friend.listening != null // an older server: a friend in a room
+        return when (room.entry) { null, "open", "invite" -> true; else -> false }
+    }
 
-    /** The chip: Private, else Playing when music is on, else Open or Ask first; null for a friend with no room. */
+    /** `knock`: Join is shown but the room must be asked first (the knock flow), not entered. */
+    fun needsKnock(friend: Friend): Boolean = friend.room?.entry == "knock"
+
+    /** Whether the row shows a Join button at all: a direct join or a knock; never for `closed`. */
+    fun showsJoin(friend: Friend): Boolean = canJoin(friend) || needsKnock(friend)
+
+    /** The row's "invited" marker: the server's `invite` entry for this listener, or an invite this listener sent. */
+    fun invitedMarker(friend: Friend, sent: Set<String>): Boolean = friend.room?.entry == "invite" || friend.userId in sent
+
+    /**
+     * The chip: a room that is `invite`/`closed` is Private; music on (a `listening` block, or the room playing) is Playing;
+     * then `knock` is Ask first and `open` is Open. Null for a friend with no room.
+     */
     fun status(friend: Friend): FriendStatus? {
         val room = friend.room
-        if (room == null) return if (friend.listening != null) FriendStatus.Playing else null
+        val entry = room?.entry
         return when {
-            RoomPolicy.fromWire(room.policy) == RoomPolicy.Private -> FriendStatus.Private
-            room.playing -> FriendStatus.Playing
-            RoomPolicy.fromWire(room.policy) == RoomPolicy.Public -> FriendStatus.Open
-            else -> FriendStatus.AskFirst
+            entry == "invite" || entry == "closed" || (entry == null && room?.policy.equals("private", true)) -> FriendStatus.Private
+            friend.listening != null || room?.playing == true -> FriendStatus.Playing
+            room == null -> null
+            entry == "knock" -> FriendStatus.AskFirst
+            entry == "open" -> FriendStatus.Open
+            else -> when (RoomPolicy.fromWire(room.policy)) {
+                RoomPolicy.Private -> FriendStatus.Private
+                RoomPolicy.Public -> FriendStatus.Open
+                RoomPolicy.Ask -> FriendStatus.AskFirst
+            }
         }
     }
 

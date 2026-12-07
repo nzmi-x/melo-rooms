@@ -41,10 +41,10 @@ class OwnerRoomsTest {
     }
 
     @Test fun theRowCarriesTheNowPlayingLineAndJoinOnlyWhenTheServerSaysJoinable() {
-        val playing = friend("a", FriendRoom(policy = "public", playing = true, joinable = true, title = "Song", artist = "Artist"))
+        val playing = friend("a", FriendRoom(policy = "public", playing = true, entry = "open", title = "Song", artist = "Artist"))
         assertEquals("Song — Artist", FriendsPresentation.nowPlaying(playing))
         assertTrue(FriendsPresentation.canJoin(playing))
-        assertFalse(FriendsPresentation.canJoin(friend("b", FriendRoom(policy = "private", joinable = false))))
+        assertFalse(FriendsPresentation.canJoin(friend("b", FriendRoom(policy = "private", entry = "closed"))))
         assertFalse(FriendsPresentation.canJoin(friend("c")))
         assertTrue("older servers: a friend in a room", FriendsPresentation.canJoin(Friend("d", listening = Listening("XYZ", "T", "A"))))
     }
@@ -52,7 +52,7 @@ class OwnerRoomsTest {
     @Test fun theListDecodesTheRoomBlockAndMyRoom() {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; explicitNulls = false }
         val r = json.decodeFromString(FriendsResponse.serializer(),
-            """{"friends":[{"userId":"u2","name":"Mia","online":true,"room":{"policy":"ask","playing":false,"joinable":true,"title":"T","artist":"A"}}],"room":{"policy":"private","invited":["u2"]}}""")
+            """{"friends":[{"userId":"u2","name":"Mia","online":true,"room":{"policy":"ask","playing":false,"joinable":"knock","title":"T","artist":"A"}}],"room":{"policy":"private","invited":["u2"]}}""")
         assertEquals("ask", r.friends[0].room?.policy)
         assertEquals(RoomPolicy.Private, RoomPolicy.fromWire(r.room?.policy))
         assertEquals(listOf("u2"), r.room?.invited)
@@ -164,5 +164,61 @@ class OwnerRoomsTest {
     @Test fun theRoomTitleNeverFallsBackToTheCode() {
         val ui = `in`.melo.data.rooms.RoomUiState(roomCode = "ABCD")
         assertEquals("", ui.title) // set from the room's name or the host's; the code is not a title
+    }
+
+    // The server's `joinable` string
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+    private fun row(joinable: String, extra: String = "") =
+        json.decodeFromString(Friend.serializer(), """{"userId":"u2","name":"Mia","online":true$extra,"room":{"policy":"ask","joinable":$joinable}}""")
+
+    @Test fun knockShowsJoinButNeverJoinsDirectly() {
+        val f = row("\"knock\"")
+        assertEquals("knock", f.room?.entry)
+        assertFalse(FriendsPresentation.canJoin(f))
+        assertTrue(FriendsPresentation.needsKnock(f))
+        assertTrue(FriendsPresentation.showsJoin(f))
+        assertEquals(FriendStatus.AskFirst, FriendsPresentation.status(f))
+    }
+
+    @Test fun openJoinsDirectly() {
+        val f = row("\"open\"")
+        assertTrue(FriendsPresentation.canJoin(f)); assertFalse(FriendsPresentation.needsKnock(f)); assertTrue(FriendsPresentation.showsJoin(f))
+        assertEquals(FriendStatus.Open, FriendsPresentation.status(f))
+    }
+
+    @Test fun inviteJoinsDirectlyAndShowsInvited() {
+        val f = row("\"invite\"")
+        assertTrue(FriendsPresentation.canJoin(f)); assertFalse(FriendsPresentation.needsKnock(f))
+        assertEquals(FriendStatus.Private, FriendsPresentation.status(f))
+        assertTrue(FriendsPresentation.invitedMarker(f, emptySet()))
+        assertFalse(FriendsPresentation.invitedMarker(row("\"open\""), emptySet()))
+        assertTrue("an invite this listener sent also marks the row", FriendsPresentation.invitedMarker(row("\"open\""), setOf("u2")))
+    }
+
+    @Test fun closedHidesJoin() {
+        val f = row("\"closed\"")
+        assertFalse(FriendsPresentation.canJoin(f)); assertFalse(FriendsPresentation.needsKnock(f)); assertFalse(FriendsPresentation.showsJoin(f))
+        assertEquals(FriendStatus.Private, FriendsPresentation.status(f))
+    }
+
+    @Test fun aLegacyBooleanStillDecodesAndTheListSurvivesAnythingElse() {
+        val yes = row("true"); val no = row("false")
+        assertEquals("open", yes.room?.entry); assertTrue(FriendsPresentation.canJoin(yes))
+        assertEquals("closed", no.room?.entry); assertFalse(FriendsPresentation.showsJoin(no))
+        assertNull(row("null").room?.entry)
+        assertNull(row("[1,2]").room?.entry)
+        assertEquals("knock", row("\" Knock \"").room?.entry)
+        // one odd row does not break the list
+        val list = json.decodeFromString(FriendsResponse.serializer(), """{"friends":[{"userId":"a","room":{"joinable":"knock"}},{"userId":"b","room":{"joinable":true}}]}""")
+        assertEquals(listOf("knock", "open"), list.friends.map { it.room?.entry })
+    }
+
+    @Test fun playingWinsOverTheEntryChipWhenSomethingIsListenedTo() {
+        val f = row("\"knock\"", extra = ""","listening":{"roomCode":"XYZ","title":"T"}""")
+        assertEquals(FriendStatus.Playing, FriendsPresentation.status(f))
+        assertTrue("still gated by the knock", FriendsPresentation.needsKnock(f) && !FriendsPresentation.canJoin(f))
+        // but a private room keeps its lock
+        assertEquals(FriendStatus.Private, FriendsPresentation.status(row("\"closed\"", extra = ""","listening":{"roomCode":"XYZ"}""")))
     }
 }
