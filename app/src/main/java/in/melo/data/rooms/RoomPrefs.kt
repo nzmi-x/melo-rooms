@@ -28,6 +28,11 @@ class RoomPrefs(context: Context) {
         get() = prefs.getString("lastRoom", null).orEmpty()
         set(value) { prefs.edit().putString("lastRoom", value).apply() }
 
+    /** "Prefetch my playlists": songs of an opened playlist or album are made lossless on the server ahead of the tap. */
+    var prefetchPlaylists: Boolean
+        get() = prefs.getBoolean("prefetch", true)
+        set(value) { prefs.edit().putBoolean("prefetch", value).apply() }
+
     fun nudgeMs(room: String): Long = prefs.getLong("nudge.${room.uppercase()}", 0L)
     fun setNudgeMs(room: String, ms: Long) { prefs.edit().putLong("nudge.${room.uppercase()}", ms).apply() }
 
