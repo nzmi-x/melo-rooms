@@ -198,7 +198,13 @@ class RoomPlaybackMirror(
     /** The room key for [track]: known, else matched (cached by the matcher), else the raw media id with [onUnmatched] told once. */
     private suspend fun canonicalKey(track: LocalTrack): String {
         knownKey(track)?.let { return it }
-        val matched = matcher.match(track)
+        val matched = try {
+            matcher.match(track)
+        } catch (_: MatchUnavailable) {
+            // Not an answer: the room still gets an entry, this phone keeps its stream, and the next start asks again.
+            onUnmatched(track.mediaId, track.mediaId)
+            return track.mediaId
+        }
         val key = matched ?: track.mediaId.also { onUnmatched(it, track.mediaId) }
         keys[track.mediaId] = key
         return key
@@ -311,45 +317,77 @@ fun interface RoomKeyMatcher {
     suspend fun match(track: LocalTrack): String?
 }
 
+/** The match service could not answer (not "no match"): a failure to retry, never to remember. */
+class MatchUnavailable(message: String) : Exception(message)
+
+/** What the origin add-on's `/match` answers. */
+data class OriginMatch(val key: String, val quality: String? = null, val matchedBy: String? = null)
+
 /**
- * `POST /match {title, artist, durationMs, isrc?}` on the session service; the answer carries the
- * key as `key` (or `id` / `trackId`). Anything else, or a failure, is null: a value, never a throw.
+ * `POST {origin add-on}/match {title, artist, durationMs, isrc?}` answers `{key, quality, matchedBy}`.
+ * A 404 is "no match" (null). Any other failure (5xx, 429, a dropped connection, an unreadable
+ * answer on a 2xx) throws [MatchUnavailable]. No device token is sent: this is the origin add-on,
+ * not the session service; [transport] carries the add-on client's own headers.
  */
 class HttpRoomKeyMatcher(
     private val transport: `in`.melo.data.friends.FriendsTransport,
-    private val httpBase: String,
-    private val headers: () -> Map<String, String> = { emptyMap() },
+    private val originBase: String = `in`.melo.data.addons.AddonPresets.ORIGIN_URL,
 ) : RoomKeyMatcher {
-    override suspend fun match(track: LocalTrack): String? = try {
+    override suspend fun match(track: LocalTrack): String? {
         val body = kotlinx.serialization.json.buildJsonObject {
             put("title", kotlinx.serialization.json.JsonPrimitive(track.title))
             put("artist", kotlinx.serialization.json.JsonPrimitive(track.artist))
             put("durationMs", kotlinx.serialization.json.JsonPrimitive(track.durationMs))
             track.isrc?.takeIf { it.isNotBlank() }?.let { put("isrc", kotlinx.serialization.json.JsonPrimitive(it)) }
         }.toString()
-        val reply = transport.send("POST", "${httpBase.trimEnd('/')}/match", headers(), body)
-        if (reply.code in 200..299) parseKey(reply.body) else null
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
+        val reply = try {
+            transport.send("POST", url(originBase), emptyMap(), body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw MatchUnavailable(e.message ?: e::class.simpleName ?: "request failed")
+        }
+        return when {
+            reply.code == 404 -> null
+            reply.code in 200..299 -> parse(reply.body)?.key ?: throw MatchUnavailable("unreadable /match answer")
+            else -> throw MatchUnavailable("HTTP ${reply.code}")
+        }
     }
 
     companion object {
-        fun parseKey(body: String): String? = runCatching {
+        fun url(originBase: String) = "${originBase.trimEnd('/')}/match"
+
+        fun parse(body: String): OriginMatch? = runCatching {
             val obj = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
-            listOf("key", "id", "trackId").firstNotNullOfOrNull {
-                (obj[it] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotBlank)
-            }
+            fun text(name: String) = (obj[name] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+            OriginMatch(text("key") ?: return null, text("quality"), text("matchedBy"))
         }.getOrNull()
     }
 }
 
-/** Remembers each answer per media id for the session, a "no match" included, and joins a match already in flight. */
+/**
+ * Remembers each answer per media id for the session: a hit, and a "no match" too. A
+ * [MatchUnavailable] is not remembered, so the next item start asks again, but only once more:
+ * a second failure for the same id is remembered as no match. Joins a match already in flight.
+ */
 class CachingKeyMatcher(private val scope: CoroutineScope, private val delegate: RoomKeyMatcher) : RoomKeyMatcher {
-    private val answers = HashMap<String, kotlinx.coroutines.Deferred<String?>>()
+    private val answers = HashMap<String, kotlinx.coroutines.Deferred<Result<String?>>>()
+    private val failures = HashMap<String, Int>()
+
     override suspend fun match(track: LocalTrack): String? {
-        val d = synchronized(answers) { answers.getOrPut(track.mediaId) { scope.async { delegate.match(track) } } }
-        return d.await()
+        val d = synchronized(answers) { answers.getOrPut(track.mediaId) {
+            // The failure is carried as a value so it cannot cancel the scope the match runs in.
+            scope.async { try { Result.success(delegate.match(track)) } catch (e: MatchUnavailable) { Result.failure(e) } }
+        } }
+        try {
+            return d.await().getOrThrow()
+        } catch (e: MatchUnavailable) {
+            synchronized(answers) {
+                val n = (failures[track.mediaId] ?: 0) + 1
+                failures[track.mediaId] = n
+                if (n >= 2) answers[track.mediaId] = kotlinx.coroutines.CompletableDeferred(Result.success<String?>(null)) else answers.remove(track.mediaId)
+            }
+            throw e
+        }
     }
 }

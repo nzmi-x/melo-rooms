@@ -83,9 +83,7 @@ object RoomSessionHost {
             onNudgeChanged = { prefs.setNudgeMs(room, it) },
             matcher = CachingKeyMatcher(
                 ioScope,
-                HttpRoomKeyMatcher(`in`.melo.data.friends.KtorFriendsTransport(), RoomEndpoint.HTTP_BASE) {
-                    identity?.deviceToken?.let { mapOf("X-Device-Token" to it) }.orEmpty()
-                },
+                HttpRoomKeyMatcher(`in`.melo.data.addons.AddonHttpTransport(), `in`.melo.data.addons.AddonPresets.ORIGIN_URL),
             ),
             warn = { android.util.Log.w("RoomSessionHost", it) },
         )

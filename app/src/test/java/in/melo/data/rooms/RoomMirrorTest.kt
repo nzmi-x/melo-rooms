@@ -359,6 +359,18 @@ class RoomKeyMatchTest {
         assertEquals(1, host.sent.count { it is QueueAdd })
     }
 
+    @Test fun aTransientFailureIsAskedAgainOnTheNextStart() = runTest {
+        var asks = 0
+        val host = peer { asks++; if (asks == 1) throw MatchUnavailable("HTTP 500") else "qobuz:3" }
+        runCurrent(); host.player.userPlays(yt); settle(5_000)
+        assertEquals("ytm://track/aaa", host.sent.filterIsInstance<QueueAdd>().single().tracks.single().key) // the room has an entry, the phone its own stream
+        host.sent.clear()
+        host.player.userPlays(LocalTrack("ytm://track/other", "O", "A", durationMs = 1000)); settle(5_000)
+        host.player.userPlays(yt); settle(5_000) // next start of the same item
+        assertTrue(asks >= 2)
+        assertTrue(host.sent.filterIsInstance<QueueAdd>().any { it.tracks.single().key == "qobuz:3" })
+    }
+
     @Test fun aProviderKeyIsSentUnchangedWithoutAsking() = runTest {
         var asks = 0
         val host = peer { asks++; "never" }
@@ -381,21 +393,66 @@ class RoomKeyMatchTest {
 
 class HttpRoomKeyMatcherTest {
     private val t = LocalTrack("ytm://track/a", "Title", "Artist", durationMs = 123_000, isrc = "GBAAA0000001")
+    private fun reply(code: Int, body: String = "{}") = `in`.melo.data.friends.HttpReply(code, body)
 
-    @Test fun postsTheTrackAndReadsTheKey() = kotlinx.coroutines.runBlocking {
-        var seen: Triple<String, String, String?>? = null
-        val m = HttpRoomKeyMatcher({ method, url, _, body -> seen = Triple(method, url, body); `in`.melo.data.friends.HttpReply(200, """{"key":"qobuz:5"}""") }, "https://h/")
+    @Test fun postsToTheOriginAddonWithNoDeviceTokenAndReadsTheKey() = kotlinx.coroutines.runBlocking {
+        var seen: List<Any?> = emptyList()
+        val m = HttpRoomKeyMatcher({ method, url, headers, body -> seen = listOf(method, url, headers, body); reply(200, """{"key":"qobuz:5","quality":"LOSSLESS","matchedBy":"isrc"}""") })
         assertEquals("qobuz:5", m.match(t))
-        assertEquals("POST", seen!!.first); assertEquals("https://h/match", seen!!.second)
-        val body = kotlinx.serialization.json.Json.parseToJsonElement(seen!!.third!!) as kotlinx.serialization.json.JsonObject
+        assertEquals("POST", seen[0])
+        assertEquals(`in`.melo.data.addons.AddonPresets.ORIGIN_URL + "/match", seen[1])
+        assertEquals(emptyMap<String, String>(), seen[2]) // nothing of ours: no device token to the origin
+        val body = kotlinx.serialization.json.Json.parseToJsonElement(seen[3] as String) as kotlinx.serialization.json.JsonObject
         assertEquals("Title", (body["title"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals("123000", (body["durationMs"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals("GBAAA0000001", (body["isrc"] as kotlinx.serialization.json.JsonPrimitive).content)
     }
 
-    @Test fun aMissOrAFailureIsNull() = kotlinx.coroutines.runBlocking {
-        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> `in`.melo.data.friends.HttpReply(404, "{}") }, "https://h").match(t))
-        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> error("offline") }, "https://h").match(t))
-        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> `in`.melo.data.friends.HttpReply(200, "<html>") }, "https://h").match(t))
+    @Test fun theAnswerCarriesKeyQualityAndMatchedBy() {
+        assertEquals(OriginMatch("k", "LOSSLESS", "title"), HttpRoomKeyMatcher.parse("""{"key":"k","quality":"LOSSLESS","matchedBy":"title"}"""))
+        assertEquals(OriginMatch("k"), HttpRoomKeyMatcher.parse("""{"key":"k"}"""))
+        assertNull(HttpRoomKeyMatcher.parse("<html>"))
+    }
+
+    @Test fun a404IsNoMatchAndEverythingElseIsUnavailable() = kotlinx.coroutines.runBlocking {
+        assertNull(HttpRoomKeyMatcher({ _, _, _, _ -> reply(404) }, "https://h").match(t))
+        for (code in listOf(500, 502, 429, 401)) {
+            val failure = runCatching { HttpRoomKeyMatcher({ _, _, _, _ -> reply(code) }, "https://h").match(t) }.exceptionOrNull()
+            assertTrue("HTTP $code", failure is MatchUnavailable)
+        }
+        assertTrue(runCatching { HttpRoomKeyMatcher({ _, _, _, _ -> error("offline") }, "https://h").match(t) }.exceptionOrNull() is MatchUnavailable)
+        assertTrue(runCatching { HttpRoomKeyMatcher({ _, _, _, _ -> reply(200, "<html>") }, "https://h").match(t) }.exceptionOrNull() is MatchUnavailable)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CachingKeyMatcherTest {
+    private val t = LocalTrack("ytm://track/a", "T", "A", durationMs = 1000)
+
+    @Test fun a404IsCachedAsANegative() = runTest {
+        var asks = 0
+        val m = CachingKeyMatcher(backgroundScope, HttpRoomKeyMatcher({ _, _, _, _ -> asks++; `in`.melo.data.friends.HttpReply(404, "{}") }, "https://h"))
+        assertNull(m.match(t)); assertNull(m.match(t))
+        assertEquals(1, asks)
+    }
+
+    @Test fun a500IsNotCachedAndIsRetriedOnceMore() = runTest {
+        var asks = 0
+        val m = CachingKeyMatcher(backgroundScope, HttpRoomKeyMatcher({ _, _, _, _ -> asks++; `in`.melo.data.friends.HttpReply(500, "") }, "https://h"))
+        assertTrue(runCatching { m.match(t) }.exceptionOrNull() is MatchUnavailable)
+        assertTrue(runCatching { m.match(t) }.exceptionOrNull() is MatchUnavailable) // the retry on the next start
+        assertEquals(2, asks)
+        assertNull(m.match(t)); assertNull(m.match(t)) // then it stops asking
+        assertEquals(2, asks)
+    }
+
+    @Test fun aFailureThenASuccessReturnsTheKey() = runTest {
+        var asks = 0
+        val m = CachingKeyMatcher(backgroundScope, HttpRoomKeyMatcher({ _, _, _, _ ->
+            if (asks++ == 0) `in`.melo.data.friends.HttpReply(500, "") else `in`.melo.data.friends.HttpReply(200, """{"key":"qobuz:1"}""")
+        }, "https://h"))
+        assertTrue(runCatching { m.match(t) }.exceptionOrNull() is MatchUnavailable)
+        assertEquals("qobuz:1", m.match(t)); assertEquals("qobuz:1", m.match(t))
+        assertEquals(2, asks)
     }
 }
