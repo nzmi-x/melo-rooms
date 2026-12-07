@@ -47,6 +47,9 @@ class MeloApplication : Application(), ImageLoaderFactory {
 
     /** Covers stay on disk whatever the CDN's cache headers say: they never change for a given address. */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .eventListener(object : coil.EventListener {
+            override fun onStart(request: coil.request.ImageRequest) { `in`.melo.data.PerfCounters.launched(`in`.melo.data.LaunchSite.IMAGE) }
+        })
         .diskCache {
             DiskCache.Builder().directory(File(noBackupFilesDir, "image-cache")).maxSizeBytes(IMAGE_CACHE_BYTES).build()
         }

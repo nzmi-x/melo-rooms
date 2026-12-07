@@ -128,31 +128,25 @@ private fun AddonCallsSection(label: Color, secondary: Color) {
 }
 
 /**
- * Frames per second and how many ran long, counted from Choreographer while this sheet is open
- * (the callback is posted on show and removed on dismiss, so a closed sheet costs nothing).
+ * Frame, row-composition and launch counts. Opening this sheet starts a capture that goes on for
+ * a minute after it closes (a list cannot be scrolled under a modal sheet), so: open, close,
+ * scroll the playlist, reopen.
  */
 @Composable
-private fun JankSection(label: Color, secondary: Color) {
-    var second by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(`in`.melo.data.JankSecond()) }
+private fun PerfSection(label: Color, secondary: Color) {
     androidx.compose.runtime.DisposableEffect(Unit) {
-        val choreographer = android.view.Choreographer.getInstance()
-        val meter = `in`.melo.data.FrameJank()
-        val callback = object : android.view.Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                meter.onFrame(frameTimeNanos)?.let { second = it }
-                choreographer.postFrameCallback(this)
-            }
-        }
-        choreographer.postFrameCallback(callback)
-        onDispose { choreographer.removeFrameCallback(callback) }
+        `in`.melo.presentation.utils.PerfCapture.sheet(true)
+        onDispose { `in`.melo.presentation.utils.PerfCapture.sheet(false) }
     }
+    val report by `in`.melo.presentation.utils.PerfCapture.report.collectAsStateWithLifecycle()
+    val small = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp)
+    val j = report.jank
+    val p = report.perf
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Text(stringResource(R.string.pipeline_jank_title), color = label, style = MaterialTheme.typography.labelLarge)
-        Text(
-            stringResource(R.string.pipeline_jank_line, second.frames, second.over16, second.over33, second.worstMs),
-            color = secondary,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp),
-        )
+        Text(stringResource(R.string.pipeline_jank_line, j.frames, j.over16, j.over33, j.worstMs), color = secondary, style = small)
+        Text(stringResource(R.string.pipeline_perf_line, p.rows, p.launches, p.bySite[0], p.bySite[1], p.bySite[2], p.bySite[3]), color = secondary, style = small)
+        Text(stringResource(R.string.pipeline_capture_line, report.seconds, report.over16, report.over33, report.rows, report.launches), color = secondary, style = small)
     }
 }
 
@@ -252,7 +246,7 @@ fun AudioPipelineDialog(onDismiss: () -> Unit) {
                 )
                 UpgradeAttemptSection(colors.label, colors.secondaryLabel)
                 AddonCallsSection(colors.label, colors.secondaryLabel)
-                JankSection(colors.label, colors.secondaryLabel)
+                PerfSection(colors.label, colors.secondaryLabel)
                 Box(Modifier.fillMaxWidth()) {
                     // The flow redraws every frame while playing; on its own layer, a frame
                     // re-records only these lines, not the rows and the frosted card.

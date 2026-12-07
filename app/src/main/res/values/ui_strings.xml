@@ -660,8 +660,10 @@
     <string name="pipeline_upgrade_title">Last upgrade attempt</string>
     <string name="pipeline_calls_title">Add-on calls (tap to reset)</string>
     <string name="pipeline_calls_line">%1$d total · search %2$d · stream %3$d · manifest %4$d · match %5$d · warm %6$d</string>
-    <string name="pipeline_jank_title">Frame rate (while this sheet is open)</string>
-    <string name="pipeline_jank_line">%1$d frames/s · over 16.6 ms %2$d · over 33 ms %3$d · worst %4$d ms</string>
+    <string name="pipeline_jank_title">Scroll performance (open this, close it, scroll; it records for 60 s after closing)</string>
+    <string name="pipeline_jank_line">last second: %1$d frames · over 16.6 ms %2$d · over 33 ms %3$d · worst %4$d ms</string>
+    <string name="pipeline_perf_line">last second: rows composed %1$d · launches %2$d (swipe %3$d · header %4$d · image %5$d · other %6$d)</string>
+    <string name="pipeline_capture_line">capture %1$d s: over 16.6 ms %2$d · over 33 ms %3$d · rows composed %4$d · launches %5$d</string>
     <string name="pipeline_upgrade_track">Track</string>
     <string name="pipeline_upgrade_outcome">Outcome</string>
     <string name="pipeline_upgrade_reason">Reason</string>

@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.offset
 import `in`.melo.R
 import `in`.melo.data.model.Song
 import kotlinx.coroutines.launch
+import `in`.melo.presentation.utils.launchCounted
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -132,20 +133,20 @@ fun TrackSwipeBox(
                     fun bounded(value: Float) = value.coerceIn(if (left != null) -size.width.toFloat() else 0f, if (right != null) size.width.toFloat() else 0f)
                     var position = bounded(start)
                     var armed = abs(position) >= threshold
-                    scope.launch { offset.snapTo(position) }
+                    scope.launchCounted(`in`.melo.data.LaunchSite.SWIPE) { offset.snapTo(position) }
                     horizontalDrag(drag.id) { change ->
                         position = bounded(position + change.positionChange().x)
                         change.consume()
                         val past = abs(position) >= threshold
                         if (past != armed) { armed = past; if (past) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-                        scope.launch { offset.snapTo(position) }
+                        scope.launchCounted(`in`.melo.data.LaunchSite.SWIPE) { offset.snapTo(position) }
                     }
                     val action = when {
                         abs(position) < threshold -> null
                         position > 0 -> right
                         else -> left
                     }
-                    scope.launch { offset.animateTo(0f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) }
+                    scope.launchCounted(`in`.melo.data.LaunchSite.SWIPE) { offset.animateTo(0f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) }
                     when (action) {
                         null -> Unit
                         TrackSwipeAction.REMOVE -> currentRemove?.invoke()

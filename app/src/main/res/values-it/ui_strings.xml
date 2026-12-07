@@ -661,8 +661,10 @@
     <string name="pipeline_upgrade_title">Ultimo tentativo di aggiornamento</string>
     <string name="pipeline_calls_title">Chiamate agli add-on (tocca per azzerare)</string>
     <string name="pipeline_calls_line">%1$d in totale · ricerca %2$d · stream %3$d · manifesto %4$d · corrispondenza %5$d · preriscaldamento %6$d</string>
-    <string name="pipeline_jank_title">Frame rate (finché questo foglio è aperto)</string>
-    <string name="pipeline_jank_line">%1$d frame/s · oltre 16,6 ms %2$d · oltre 33 ms %3$d · peggiore %4$d ms</string>
+    <string name="pipeline_jank_title">Prestazioni di scorrimento (apri, chiudi, scorri; registra 60 s dopo la chiusura)</string>
+    <string name="pipeline_jank_line">ultimo secondo: %1$d frame · oltre 16,6 ms %2$d · oltre 33 ms %3$d · peggiore %4$d ms</string>
+    <string name="pipeline_perf_line">ultimo secondo: righe composte %1$d · avvii %2$d (scorrimento laterale %3$d · intestazione %4$d · immagine %5$d · altri %6$d)</string>
+    <string name="pipeline_capture_line">acquisizione %1$d s: oltre 16,6 ms %2$d · oltre 33 ms %3$d · righe composte %4$d · avvii %5$d</string>
     <string name="pipeline_upgrade_track">Brano</string>
     <string name="pipeline_upgrade_outcome">Esito</string>
     <string name="pipeline_upgrade_reason">Motivo</string>

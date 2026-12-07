@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil.size.Size
 import kotlinx.coroutines.launch
+import `in`.melo.presentation.utils.launchCounted
 import kotlin.math.roundToInt
 import androidx.navigation.NavHostController
 import `in`.melo.data.Music
@@ -136,7 +137,7 @@ internal fun CollectionDetailLayout(
                     val consumed = newHeight - previousHeight
 
                     if (consumed.roundToInt() != 0) {
-                        coroutineScope.launch {
+                        coroutineScope.launchCounted(`in`.melo.data.LaunchSite.HEADER) {
                             topBarHeight.snapTo(newHeight)
                         }
                     }
@@ -167,7 +168,7 @@ internal fun CollectionDetailLayout(
                 }
 
                 if (topBarHeight.value != targetValue) {
-                    coroutineScope.launch {
+                    coroutineScope.launchCounted(`in`.melo.data.LaunchSite.HEADER) {
                         topBarHeight.animateTo(
                             targetValue,
                             spring(stiffness = Spring.StiffnessMedium)

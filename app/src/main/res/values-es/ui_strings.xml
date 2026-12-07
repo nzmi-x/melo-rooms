@@ -661,8 +661,10 @@
     <string name="pipeline_upgrade_title">Último intento de mejora</string>
     <string name="pipeline_calls_title">Llamadas a add-ons (toca para reiniciar)</string>
     <string name="pipeline_calls_line">%1$d en total · búsqueda %2$d · stream %3$d · manifiesto %4$d · coincidencia %5$d · precalentado %6$d</string>
-    <string name="pipeline_jank_title">Fotogramas (mientras esta hoja está abierta)</string>
-    <string name="pipeline_jank_line">%1$d fotogramas/s · más de 16,6 ms %2$d · más de 33 ms %3$d · peor %4$d ms</string>
+    <string name="pipeline_jank_title">Rendimiento al desplazar (abre, cierra, desplaza; graba 60 s tras cerrar)</string>
+    <string name="pipeline_jank_line">último segundo: %1$d fotogramas · más de 16,6 ms %2$d · más de 33 ms %3$d · peor %4$d ms</string>
+    <string name="pipeline_perf_line">último segundo: filas compuestas %1$d · lanzamientos %2$d (deslizar %3$d · cabecera %4$d · imagen %5$d · otros %6$d)</string>
+    <string name="pipeline_capture_line">captura %1$d s: más de 16,6 ms %2$d · más de 33 ms %3$d · filas compuestas %4$d · lanzamientos %5$d</string>
     <string name="pipeline_upgrade_track">Pista</string>
     <string name="pipeline_upgrade_outcome">Resultado</string>
     <string name="pipeline_upgrade_reason">Motivo</string>

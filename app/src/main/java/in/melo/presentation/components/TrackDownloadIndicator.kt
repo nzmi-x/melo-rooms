@@ -18,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -27,12 +29,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.melo.R
 import `in`.melo.playback.DownloadCenter
 
+/** The downloads map as one shared State, collected once; the State object itself never changes. */
+val LocalDownloads = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Map<String, `in`.melo.playback.DownloadedTrack>>> {
+    androidx.compose.runtime.mutableStateOf(emptyMap())
+}
+
 /** A track's stored state is independent of the album or playlist currently displaying it. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun TrackDownloadIndicator(trackId: String, title: String) {
-    val downloads by DownloadCenter.downloads.collectAsStateWithLifecycle()
-    val entry = downloads[trackId] ?: return
+    // One collector for the whole app (LocalDownloads); a row only reads its own entry, so appearing
+    // while scrolling starts no coroutine and a progress tick recomposes only the row it belongs to.
+    val all = LocalDownloads.current
+    val entryState = remember(trackId, all) { derivedStateOf { all.value[trackId] } }
+    val entry = entryState.value ?: return
     val label = when {
         entry.isComplete -> stringResource(R.string.track_download_complete, title)
         entry.failed -> stringResource(R.string.track_download_failed, title)

@@ -122,6 +122,7 @@ class Warmer(
         if (tracks.isEmpty() || !enabled() || !online()) return
         val fresh = synchronized(seen) { tracks.filter { it.title.isNotBlank() && seen.add(fingerprint(it)) } }
         if (fresh.isEmpty()) return
+        `in`.melo.data.PerfCounters.launched(`in`.melo.data.LaunchSite.OTHER)
         scope.launch {
             for (batch in fresh.chunked(BATCH)) {
                 try {

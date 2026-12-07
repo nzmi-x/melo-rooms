@@ -661,8 +661,10 @@
     <string name="pipeline_upgrade_title">Dernière tentative de mise à niveau</string>
     <string name="pipeline_calls_title">Appels aux add-ons (toucher pour remettre à zéro)</string>
     <string name="pipeline_calls_line">%1$d au total · recherche %2$d · flux %3$d · manifeste %4$d · correspondance %5$d · préchauffage %6$d</string>
-    <string name="pipeline_jank_title">Fluidité (tant que cette feuille est ouverte)</string>
-    <string name="pipeline_jank_line">%1$d images/s · plus de 16,6 ms %2$d · plus de 33 ms %3$d · pire %4$d ms</string>
+    <string name="pipeline_jank_title">Fluidité du défilement (ouvrir, fermer, faire défiler ; enregistre 60 s après la fermeture)</string>
+    <string name="pipeline_jank_line">dernière seconde : %1$d images · plus de 16,6 ms %2$d · plus de 33 ms %3$d · pire %4$d ms</string>
+    <string name="pipeline_perf_line">dernière seconde : lignes composées %1$d · lancements %2$d (balayage %3$d · en-tête %4$d · image %5$d · autres %6$d)</string>
+    <string name="pipeline_capture_line">capture %1$d s : plus de 16,6 ms %2$d · plus de 33 ms %3$d · lignes composées %4$d · lancements %5$d</string>
     <string name="pipeline_upgrade_track">Titre</string>
     <string name="pipeline_upgrade_outcome">Résultat</string>
     <string name="pipeline_upgrade_reason">Raison</string>

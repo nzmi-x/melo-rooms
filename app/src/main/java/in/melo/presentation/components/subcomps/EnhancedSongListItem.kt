@@ -127,6 +127,7 @@ fun EnhancedSongListItem(
     onMoreOptionsClick: (Song) -> Unit,
     onClick: () -> Unit
 ) {
+    `in`.melo.data.PerfCounters.rowComposed()
     val longPress: () -> Unit = onLongPress ?: { onMoreOptionsClick(song) }
     val compact = `in`.melo.presentation.components.LocalCompactLists.current
     val albumArtSize = if (compact && albumArtSize == 50.dp) 38.dp else albumArtSize

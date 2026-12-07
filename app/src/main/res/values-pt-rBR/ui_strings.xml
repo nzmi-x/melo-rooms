@@ -661,8 +661,10 @@
     <string name="pipeline_upgrade_title">Última tentativa de melhoria</string>
     <string name="pipeline_calls_title">Chamadas a add-ons (toque para zerar)</string>
     <string name="pipeline_calls_line">%1$d no total · busca %2$d · stream %3$d · manifesto %4$d · correspondência %5$d · pré-aquecimento %6$d</string>
-    <string name="pipeline_jank_title">Taxa de quadros (enquanto esta folha está aberta)</string>
-    <string name="pipeline_jank_line">%1$d quadros/s · acima de 16,6 ms %2$d · acima de 33 ms %3$d · pior %4$d ms</string>
+    <string name="pipeline_jank_title">Desempenho da rolagem (abra, feche, role; grava 60 s após fechar)</string>
+    <string name="pipeline_jank_line">último segundo: %1$d quadros · acima de 16,6 ms %2$d · acima de 33 ms %3$d · pior %4$d ms</string>
+    <string name="pipeline_perf_line">último segundo: linhas compostas %1$d · lançamentos %2$d (deslizar %3$d · cabeçalho %4$d · imagem %5$d · outros %6$d)</string>
+    <string name="pipeline_capture_line">captura %1$d s: acima de 16,6 ms %2$d · acima de 33 ms %3$d · linhas compostas %4$d · lançamentos %5$d</string>
     <string name="pipeline_upgrade_track">Faixa</string>
     <string name="pipeline_upgrade_outcome">Resultado</string>
     <string name="pipeline_upgrade_reason">Motivo</string>

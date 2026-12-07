@@ -171,7 +171,7 @@ internal class LosslessUpgrader(
     fun start() {
         player.addListener(this)
         // A look held back by a scroll goes ahead when it stops.
-        `in`.melo.data.ScrollGate.shared.onIdle { scope.launch { consider() } }
+        `in`.melo.data.ScrollGate.shared.onIdle { `in`.melo.data.PerfCounters.launched(`in`.melo.data.LaunchSite.OTHER); scope.launch { consider() } }
         collector = scope.launch { LosslessUpgrade.requests.collect(::askedByHand) }
         scope.launch { settings.settings.collect { updateOffer(); consider() } }
         scope.launch { NetworkMonitor.online.collect { updateOffer(); if (it) consider() } }

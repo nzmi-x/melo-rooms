@@ -132,9 +132,12 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             MeloTheme(darkTheme = dark) {
-                val qualityRevision by model.ui.qualityRevision.collectAsStateWithLifecycle()
-                val quality = remember(settings.showQualityInLists, qualityRevision) {
-                    { song: Song -> if (settings.showQualityInLists) model.ui.qualityOf(song) else null }
+                // Held as State objects and read where they are used (a row), never here: a new quality
+                // measurement or a download tick must not recompose the whole app by re-providing a local.
+                val qualityRevision = model.ui.qualityRevision.collectAsStateWithLifecycle()
+                val downloads = `in`.melo.playback.DownloadCenter.downloads.collectAsStateWithLifecycle()
+                val quality = remember(settings.showQualityInLists) {
+                    { song: Song -> if (settings.showQualityInLists) { qualityRevision.value; model.ui.qualityOf(song) } else null }
                 }
                 val swipe = remember(settings.swipeRight, settings.swipeLeft) {
                     `in`.melo.presentation.components.TrackSwipeConfig(
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalShowScrollbar provides settings.showScrollbar, LocalTrackQuality provides quality,
+                    `in`.melo.presentation.components.LocalDownloads provides downloads,
                     `in`.melo.presentation.components.LocalCompactLists provides settings.compactLists,
                     `in`.melo.presentation.components.LocalSourceBadges provides settings.showSourceBadges,
                     `in`.melo.presentation.components.LocalTrackSwipe provides swipe,
