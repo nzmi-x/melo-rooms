@@ -79,12 +79,14 @@ class OwnerRoomsTest {
     // Policy and invites
 
     private class Recorder(var failWith: Int? = null) : FriendsTransport {
+        var policy = "ask"
         val calls = mutableListOf<Triple<String, String, String?>>()
         override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpReply {
             calls += Triple(method, url.substringAfter("h.example"), body)
             if (url.endsWith("/identity")) return HttpReply(200, """{"userId":"me","deviceToken":"t","name":"Naz"}""")
             failWith?.let { if (!url.endsWith("/friends")) return HttpReply(it, """{"message":"nope"}""") }
-            return HttpReply(200, if (url.endsWith("/friends")) """{"friends":[],"room":{"policy":"ask"}}""" else """{"ok":true}""")
+            if (url.endsWith("/rooms/mine/policy")) policy = Regex("\"policy\":\"(\\w+)\"").find(body.orEmpty())?.groupValues?.get(1) ?: policy
+            return HttpReply(200, if (url.endsWith("/friends")) """{"friends":[],"room":{"policy":"$policy"}}""" else """{"ok":true}""")
         }
     }
 
@@ -94,7 +96,7 @@ class OwnerRoomsTest {
         val t = Recorder(); val r = repo(t)
         for ((policy, wire) in listOf(RoomPolicy.Public to "public", RoomPolicy.Ask to "ask", RoomPolicy.Private to "private")) {
             r.setRoomPolicy(policy)
-            assertEquals(Triple("POST", "/me/room/policy", """{"policy":"$wire"}"""), t.calls.last())
+            assertEquals(Triple("POST", "/rooms/mine/policy", """{"policy":"$wire"}"""), t.calls.last { it.first == "POST" && it.second != "/identity" })
             assertEquals(policy, r.state.value.roomPolicy)
         }
     }
@@ -110,8 +112,9 @@ class OwnerRoomsTest {
 
     @Test fun invitingPostsTheFriendAndMarksThemInvited() = runBlocking {
         val t = Recorder(); val r = repo(t)
+        r.refresh() // registers the identity, so the own id is known
         r.invite("u2")
-        assertEquals(Triple("POST", "/me/room/invite", """{"userId":"u2"}"""), t.calls.last())
+        assertEquals(Triple("POST", "/rooms/me/invite", """{"userId":"u2"}"""), t.calls.last())
         assertEquals(setOf("u2"), r.state.value.invited)
     }
 
@@ -220,5 +223,77 @@ class OwnerRoomsTest {
         assertTrue("still gated by the knock", FriendsPresentation.needsKnock(f) && !FriendsPresentation.canJoin(f))
         // but a private room keeps its lock
         assertEquals(FriendStatus.Private, FriendsPresentation.status(row("\"closed\"", extra = ""","listening":{"roomCode":"XYZ"}""")))
+    }
+
+    // The routes
+
+    private fun client(t: FriendsTransport) = FriendsClient(FriendsStore(MemoryKv()), t, "https://h.example") { "Naz" }
+    private fun seen(t: Recorder) = t.calls.filter { !it.second.endsWith("/identity") }.map { it.first to it.second }
+
+    @Test fun everyCallHitsTheExactRoute() = runBlocking {
+        val t = object : FriendsTransport {
+            val r = Recorder()
+            override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?) =
+                r.send(method, url, headers, body).let { reply ->
+                    when {
+                        url.endsWith("/knock") -> HttpReply(200, """{"status":"pending"}""")
+                        url.endsWith("/admit") -> HttpReply(200, """{"type":"state","hostId":"h"}""")
+                        else -> reply
+                    }
+                }
+        }
+        val c = client(t)
+        c.setRoomPolicy(RoomPolicy.Private)
+        c.invite("u2")
+        c.knock("owner-7")
+        c.admit("ROOMCODE", "tok")
+        c.overview()
+        assertEquals(
+            listOf("POST" to "/rooms/mine/policy", "POST" to "/rooms/me/invite", "POST" to "/rooms/owner-7/knock", "POST" to "/rooms/ROOMCODE/admit", "GET" to "/friends"),
+            seen(t.r),
+        )
+    }
+
+    @Test fun inviteUsesMineWhenTheOwnIdIsNotKnown() {
+        assertEquals("/rooms/mine/invite", Routes.invite(null))
+        assertEquals("/rooms/mine/invite", Routes.invite(" "))
+        assertEquals("/rooms/u1/invite", Routes.invite("u1"))
+    }
+
+    @Test fun aNotFoundSaysTheStatusAndThePath() = runBlocking {
+        val t = Recorder(failWith = 404); val r = repo(t)
+        r.setRoomPolicy(RoomPolicy.Private)
+        val message = r.state.value.actionError!!
+        assertTrue(message, message.contains("404") && message.contains("POST /rooms/mine/policy"))
+        assertEquals("the chip goes back", RoomPolicy.Ask, r.state.value.roomPolicy)
+        val failure = client(t).invite("u2").exceptionOrNull()!!
+        assertTrue(FriendsErrors.describe(failure).contains("POST /rooms/mine/invite")) // own id not known yet on a fresh client
+    }
+
+    @Test fun aSuccessfulPolicyRefreshesTheListFromTheServer() = runBlocking {
+        var getCalls = 0
+        var serverPolicy = "ask"
+        val t = FriendsTransport { method, url, _, _ ->
+            when {
+                url.endsWith("/identity") -> HttpReply(200, """{"userId":"me","deviceToken":"t","name":"Naz"}""")
+                url.endsWith("/friends") -> { getCalls++; HttpReply(200, """{"friends":[],"room":{"policy":"$serverPolicy"}}""") }
+                url.endsWith("/rooms/mine/policy") -> { serverPolicy = "private"; HttpReply(200, """{"ok":true}""") }
+                else -> HttpReply(404, "{}")
+            }
+        }
+        val r = FriendsRepository(client(t))
+        r.refresh(); assertEquals(1, getCalls)
+        r.setRoomPolicy(RoomPolicy.Private)
+        assertEquals(2, getCalls)
+        assertEquals(RoomPolicy.Private, r.state.value.roomPolicy)
+    }
+
+    @Test fun aRefusedPolicyDoesNotRefresh() = runBlocking {
+        val t = Recorder(); val r = repo(t)
+        r.refresh()
+        val before = t.calls.count { it.second == "/friends" }
+        t.failWith = 404
+        r.setRoomPolicy(RoomPolicy.Public)
+        assertEquals(before, t.calls.count { it.second == "/friends" })
     }
 }

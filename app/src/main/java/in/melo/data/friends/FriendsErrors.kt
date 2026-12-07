@@ -49,7 +49,7 @@ object FriendsErrors {
         while (e != null) {
             when (e) {
                 is FriendsException ->
-                    return if (e.code > 0) "HTTP ${e.code}: ${e.reason ?: defaultFor(e.code)}" else e.message.orEmpty()
+                    return if (e.code > 0) "HTTP ${e.code}: ${e.reason ?: defaultFor(e.code)}" + (e.path?.let { " ($it)" } ?: "") else e.message.orEmpty()
                 is UnknownHostException -> return "network: cannot find the server"
                 is SocketTimeoutException -> return "network: the server did not answer in time"
                 is ConnectException -> return "network: connection refused"

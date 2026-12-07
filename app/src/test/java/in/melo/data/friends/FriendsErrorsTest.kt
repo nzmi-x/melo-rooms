@@ -63,7 +63,7 @@ class FriendsErrorsTest {
         val transport = FriendsTransport { _, _, _, _ -> HttpReply(404, """{"message":"code expired"}""") }
         val repo = FriendsRepository(FriendsClient(store, transport, "https://h.example") { "naz" })
         repo.refresh()
-        assertEquals("HTTP 404: code expired", repo.state.value.errorDetail)
+        assertEquals("HTTP 404: code expired (GET /friends)", repo.state.value.errorDetail)
     }
 
     @Test fun identityIsRegisteredWithTheDisplayNameBeforeAnyFriendCall() = runBlocking {

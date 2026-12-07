@@ -70,7 +70,9 @@ class FriendsRepository(
     suspend fun setRoomPolicy(policy: RoomPolicy) {
         val before = _state.value.roomPolicy
         _state.update { it.copy(roomPolicy = policy, actionError = null) }
-        api.setRoomPolicy(policy).onFailure { e -> _state.update { it.copy(roomPolicy = before, actionError = FriendsErrors.describe(e)) } }
+        api.setRoomPolicy(policy)
+            .onSuccess { refresh() } // the chip then shows what the server holds
+            .onFailure { e -> _state.update { it.copy(roomPolicy = before, actionError = FriendsErrors.describe(e)) } }
     }
 
     /** Invites [friendId] to the private room; they carry an "invited" marker once the server has it. */
@@ -122,12 +124,13 @@ class JoinFlow(
     val state: StateFlow<JoinState> = _state.asStateFlow()
     private var job: Job? = null
 
-    fun join(roomCode: String) {
+    /** Knocks on [ownerId]'s room; [roomCode] (from the list, never shown) is what admission names when the room has one. */
+    fun join(ownerId: String, roomCode: String? = null) {
         job?.cancel()
         _state.value = JoinState.Knocking
         job = scope.launch {
             try {
-                _state.value = run(roomCode)
+                _state.value = run(ownerId, roomCode ?: ownerId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -144,13 +147,13 @@ class JoinFlow(
 
     fun dismiss() { if (_state.value !is JoinState.Waiting && _state.value !is JoinState.Knocking) _state.value = JoinState.Idle }
 
-    private suspend fun run(code: String): JoinState {
+    private suspend fun run(ownerId: String, code: String): JoinState {
         // First the lobby, then the knock: an answer sent in between would have nobody to receive it.
         val lobby = try { openLobby(code) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             return JoinState.Failed(e.message ?: "could not open the lobby")
         }
         try {
-            val outcome = api.knock(code).getOrElse { return JoinState.Failed(it.message) }
+            val outcome = api.knock(ownerId).getOrElse { return JoinState.Failed(it.message) }
             return when (outcome) {
                 KnockOutcome.Denied -> JoinState.Denied
                 is KnockOutcome.Admitted -> admit(code, outcome.token)

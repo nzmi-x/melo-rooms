@@ -121,7 +121,7 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
             verticalArrangement = Arrangement.spacedBy(MeloLayout.Space6),
         ) {
             RoomsContent(ensureName)
-            FriendsContent(ensureName)
+            FriendsContent(ensureName, onMessage = { runCatching { model.showMessage(it) } })
         }
     }
 

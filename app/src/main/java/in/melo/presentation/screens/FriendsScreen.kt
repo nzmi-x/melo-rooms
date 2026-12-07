@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  * [ensureName] runs its action once the listener has a display name.
  */
 @Composable
-fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit) {
+fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onMessage: (String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wired = remember { FriendsHost.get(context) }
@@ -110,7 +110,8 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         stringResource(R.string.friends_error_detail, ui.errorDetail ?: stringResource(R.string.friends_error)),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
     )
-    ui.actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    // A refused policy or invite: the status and the path, in the app's snackbar.
+    LaunchedEffect(ui.actionError) { ui.actionError?.let(onMessage) }
 
     ui.me?.takeIf { name != null }?.let { me ->
         MyRoomRow(
@@ -135,7 +136,7 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit) {
                 val code = FriendsPresentation.joinRoom(friend)
                 joiningOwner = friend.userId
                 // A room that asks first is knocked on (internally by its code); every other room is entered by its owner.
-                if (FriendsPresentation.needsKnock(friend) && code != null) wired.join.join(code)
+                if (FriendsPresentation.needsKnock(friend)) wired.join.join(friend.userId, code)
                 else RoomSessionHost.joinOwner(context, friend.userId)
             }
         })
