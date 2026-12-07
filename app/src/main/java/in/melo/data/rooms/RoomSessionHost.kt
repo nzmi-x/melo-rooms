@@ -81,6 +81,8 @@ object RoomSessionHost {
         val name = RoomIdentity.current(app) ?: return
         if (room.isEmpty()) return
         leave()
+        // Before the room player loads its first track, so every track of the session is negotiated as PCM.
+        `in`.melo.playback.audio.LocalOutputMute.arm(true)
         `in`.melo.data.settings.MixSettings.bind(app)
         `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(true)
         val prefs = RoomPrefs.get(app)
@@ -129,6 +131,7 @@ object RoomSessionHost {
 
     fun leave() {
         setAppMuted(false)
+        `in`.melo.playback.audio.LocalOutputMute.arm(false)
         if (engine != null) `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(false)
         engine?.leave()
         mirror?.cancel(); mirror = null

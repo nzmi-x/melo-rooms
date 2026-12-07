@@ -32,7 +32,7 @@ import java.nio.ByteOrder
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class MuteGateAudioSinkTest {
-    @After fun reset() = LocalOutputMute.set(false)
+    @After fun reset() { LocalOutputMute.set(false); LocalOutputMute.arm(false) }
 
     private fun config(mime: String = MimeTypes.AUDIO_RAW, pcm: Int = C.ENCODING_PCM_16BIT) = AudioSink.AudioSinkConfig.Builder(
         Format.Builder().setSampleMimeType(mime).apply { if (pcm != Format.NO_VALUE) setPcmEncoding(pcm) }
@@ -138,5 +138,60 @@ class MuteGateAudioSinkTest {
         val gate = MuteGateAudioSink(probe)
         gate.setVolume(0.6f); LocalOutputMute.set(true); gate.setVolume(0.6f); LocalOutputMute.set(false)
         assertEquals(listOf(0.6f, 0.6f), volumes)
+    }
+
+    private fun ac3() = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AC3).setSampleRate(48000).setChannelCount(6).build()
+    private fun pcmFormat() = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_RAW).setPcmEncoding(C.ENCODING_PCM_16BIT)
+        .setSampleRate(44100).setChannelCount(2).build()
+
+    /**
+     * Media3's renderer takes the passthrough decoder exactly when `sink.supportsFormat(format)` is true
+     * (MediaCodecAudioRenderer.getDecoderInfos), so this is what decides whether encoded bytes reach the gate.
+     * A route that carries AC-3 directly is modelled by a delegate that says so.
+     */
+    @Test fun encodedAudioReachesTheSinkThroughTheRoutingLayerWhenNothingRefusesIt() {
+        val gate = MuteGateAudioSink(BitPerfectRoutingSink(FakeAudioSink(), BitPerfectAudioSink(BitPerfectAudioSinkTest.FakeOutputs())))
+        assertTrue(gate.supportsFormat(ac3()))
+        assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, gate.getFormatSupport(ac3()))
+    }
+
+    @Test fun inARoomPassthroughIsRefusedSoTheCodecDecodesToPcm() {
+        LocalOutputMute.arm(true)
+        val gate = MuteGateAudioSink(BitPerfectRoutingSink(FakeAudioSink(), BitPerfectAudioSink(BitPerfectAudioSinkTest.FakeOutputs())))
+        assertFalse(gate.supportsFormat(ac3()))
+        assertEquals(AudioSink.SINK_FORMAT_UNSUPPORTED, gate.getFormatSupport(ac3()))
+    }
+
+    @Test fun inARoomPcmAndTheBitPerfectPathAreAnsweredAsBefore() {
+        val gate = MuteGateAudioSink(BitPerfectRoutingSink(FakeAudioSink(), BitPerfectAudioSink(BitPerfectAudioSinkTest.FakeOutputs())))
+        val before = gate.getFormatSupport(pcmFormat())
+        LocalOutputMute.arm(true)
+        assertEquals(before, gate.getFormatSupport(pcmFormat()))
+        assertTrue(gate.supportsFormat(pcmFormat()))
+    }
+
+    /** Like DefaultAudioSink: after backpressure the same buffer instance must come back, never another. */
+    private class StrictSink(val fake: FakeAudioSink = FakeAudioSink()) : ForwardingAudioSink(fake) {
+        private var held: ByteBuffer? = null
+        val offered = mutableListOf<ByteArray>()
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            require(held == null || held === buffer) { "a different buffer was handed over while one was still being written" }
+            val copy = ByteArray(buffer.remaining()); buffer.duplicate().get(copy); offered += copy
+            val done = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            held = if (done) null else buffer
+            return done
+        }
+    }
+
+    @Test fun aReadOnlyBufferMeetsTheSameBufferContractOnEveryRetry() {
+        LocalOutputMute.set(true)
+        val strict = StrictSink(); strict.fake.bytesToConsumePerCall = 8
+        val gate = MuteGateAudioSink(strict); gate.configure(config())
+        val source = pcm(8, readOnly = true) // 32 bytes, taken 8 at a time
+        var retries = 0
+        while (!gate.handleBuffer(source, 0L, 1)) { retries++; assertTrue("no progress", retries < 10) }
+        assertEquals(3, retries)
+        assertFalse(source.hasRemaining())
+        assertTrue(strict.offered.all { chunk -> chunk.all { it == 0.toByte() } })
     }
 }
