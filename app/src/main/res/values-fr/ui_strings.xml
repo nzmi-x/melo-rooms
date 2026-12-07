@@ -661,6 +661,8 @@
     <string name="pipeline_upgrade_title">Dernière tentative de mise à niveau</string>
     <string name="pipeline_calls_title">Appels aux add-ons (toucher pour remettre à zéro)</string>
     <string name="pipeline_calls_line">%1$d au total · recherche %2$d · flux %3$d · manifeste %4$d · correspondance %5$d · préchauffage %6$d</string>
+    <string name="pipeline_jank_title">Fluidité (tant que cette feuille est ouverte)</string>
+    <string name="pipeline_jank_line">%1$d images/s · plus de 16,6 ms %2$d · plus de 33 ms %3$d · pire %4$d ms</string>
     <string name="pipeline_upgrade_track">Titre</string>
     <string name="pipeline_upgrade_outcome">Résultat</string>
     <string name="pipeline_upgrade_reason">Raison</string>
@@ -737,4 +739,19 @@
     <string name="friends_error_detail">Amis : %1$s</string>
     <string name="rooms_queue">File d\'attente</string>
     <string name="rooms_skipped">« %1$s » ignoré : aucun de vos add-ons ne l\'a</string>
+    <string name="rooms_private">Salon privé</string>
+    <string name="bot_in_other_room">Le bot est dans un autre salon</string>
+    <string name="friends_status_open">Ouvert</string>
+    <string name="friends_status_ask">Sur demande</string>
+    <string name="friends_status_private">Privé</string>
+    <string name="friends_status_playing">En lecture</string>
+    <string name="friends_my_room">Votre salon</string>
+    <string name="friends_open_my_room">Ouvrir</string>
+    <string name="room_policy_public">Public</string>
+    <string name="room_policy_ask">Sur demande</string>
+    <string name="room_policy_private">Privé</string>
+    <string name="friends_invite">Inviter</string>
+    <string name="friends_invited">Invité</string>
+    <string name="friends_invite_title">Inviter un ami</string>
+    <string name="friends_invite_none">Aucun ami à inviter pour l’instant</string>
 </resources>

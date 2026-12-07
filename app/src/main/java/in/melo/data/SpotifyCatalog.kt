@@ -593,9 +593,12 @@ internal fun playlistMosaic(tracks: List<Music>): String? {
     return if (ids.size >= 4) "https://mosaic.scdn.co/640/${ids.take(4).joinToString("")}" else covers.firstOrNull()
 }
 
+/** Built once: the image loader maps every cover request through it, on the main thread. */
+internal val SPOTIFY_IMAGE_URL = Regex("^https://i\\.scdn\\.co/image/([0-9a-f]{8})([0-9a-f]{8})([0-9a-f]{24})$")
+
 internal fun largestSpotifyImage(url: String?): String? {
     if (url == null) return null
-    val match = Regex("^https://i\\.scdn\\.co/image/([0-9a-f]{8})([0-9a-f]{8})([0-9a-f]{24})$").matchEntire(url) ?: return url
+    val match = SPOTIFY_IMAGE_URL.matchEntire(url) ?: return url
     val (family, size, hash) = match.destructured
     val (largest, smaller) = LARGEST_IMAGE[family] ?: return url
     return if (size in smaller) "https://i.scdn.co/image/$family$largest$hash" else url

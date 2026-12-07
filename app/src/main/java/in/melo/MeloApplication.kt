@@ -51,12 +51,12 @@ class MeloApplication : Application(), ImageLoaderFactory {
             DiskCache.Builder().directory(File(noBackupFilesDir, "image-cache")).maxSizeBytes(IMAGE_CACHE_BYTES).build()
         }
         .respectCacheHeaders(false)
-        // Every cover at its sharpest, whatever size the list it came from asked for.
+        // Every cover at its sharpest, except a list thumbnail (drawn at most 300 px), which takes the 300 px copy.
         .components {
-            add(coil.map.Mapper<String, String> { data, _ -> `in`.melo.data.highestArtwork(data) })
-            add(coil.map.Mapper<android.net.Uri, android.net.Uri> { data, _ ->
+            add(coil.map.Mapper<String, String> { data, options -> `in`.melo.data.artworkForSize(data, drawnPx(options)) })
+            add(coil.map.Mapper<android.net.Uri, android.net.Uri> { data, options ->
                 if (data.scheme == "http" || data.scheme == "https") {
-                    android.net.Uri.parse(`in`.melo.data.highestArtwork(data.toString()))
+                    android.net.Uri.parse(`in`.melo.data.artworkForSize(data.toString(), drawnPx(options)))
                 } else data
             })
         }
@@ -68,6 +68,13 @@ class MeloApplication : Application(), ImageLoaderFactory {
             }.build()
         }
         .build()
+
+    /** The long side the image will be decoded at, or null when the request has no pixel size. */
+    private fun drawnPx(options: coil.request.Options): Int? {
+        val w = (options.size.width as? coil.size.Dimension.Pixels)?.px
+        val h = (options.size.height as? coil.size.Dimension.Pixels)?.px
+        return if (w == null || h == null) null else maxOf(w, h)
+    }
 
     private companion object { const val IMAGE_CACHE_BYTES = 1024L * 1024 * 1024 }
 }

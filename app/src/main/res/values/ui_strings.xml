@@ -660,6 +660,8 @@
     <string name="pipeline_upgrade_title">Last upgrade attempt</string>
     <string name="pipeline_calls_title">Add-on calls (tap to reset)</string>
     <string name="pipeline_calls_line">%1$d total · search %2$d · stream %3$d · manifest %4$d · match %5$d · warm %6$d</string>
+    <string name="pipeline_jank_title">Frame rate (while this sheet is open)</string>
+    <string name="pipeline_jank_line">%1$d frames/s · over 16.6 ms %2$d · over 33 ms %3$d · worst %4$d ms</string>
     <string name="pipeline_upgrade_track">Track</string>
     <string name="pipeline_upgrade_outcome">Outcome</string>
     <string name="pipeline_upgrade_reason">Reason</string>
@@ -736,4 +738,19 @@
     <string name="friends_error_detail">Friends: %1$s</string>
     <string name="rooms_queue">Queue</string>
     <string name="rooms_skipped">Skipped “%1$s”: none of your add-ons has it</string>
+    <string name="rooms_private">Private room</string>
+    <string name="bot_in_other_room">Bot is in another room</string>
+    <string name="friends_status_open">Open</string>
+    <string name="friends_status_ask">Ask first</string>
+    <string name="friends_status_private">Private</string>
+    <string name="friends_status_playing">Playing</string>
+    <string name="friends_my_room">Your room</string>
+    <string name="friends_open_my_room">Open</string>
+    <string name="room_policy_public">Public</string>
+    <string name="room_policy_ask">Ask first</string>
+    <string name="room_policy_private">Private</string>
+    <string name="friends_invite">Invite</string>
+    <string name="friends_invited">Invited</string>
+    <string name="friends_invite_title">Invite a friend</string>
+    <string name="friends_invite_none">No friends to invite yet</string>
 </resources>

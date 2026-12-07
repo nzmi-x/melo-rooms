@@ -49,4 +49,14 @@ class ArtworkQualityTest {
         val still = "https://i.ytimg.com/vi/xyz/hqdefault.jpg"
         assertEquals(still, highestArtwork(still))
     }
+
+    @Test fun listThumbnailsTakeTheSmallCopy() {
+        val hash = "0".repeat(24)
+        assertEquals("https://i.scdn.co/image/ab67616d00001e02$hash", artworkForSize("https://i.scdn.co/image/ab67616d0000b273$hash", 137))
+        assertEquals("https://i.scdn.co/image/ab67616d0000b273$hash", artworkForSize("https://i.scdn.co/image/ab67616d00004851$hash", 640))
+        assertEquals("https://i.scdn.co/image/ab67616d0000b273$hash", artworkForSize("https://i.scdn.co/image/ab67616d00004851$hash", null))
+        assertEquals("https://lh3.googleusercontent.com/abc=w300-h300-l90-rj", artworkForSize("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj", 137))
+        assertEquals("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", artworkForSize("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj", 137))
+        assertEquals("https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj", artworkForSize("https://lh3.googleusercontent.com/abc=w120-h120-l90-rj", 1080))
+    }
 }

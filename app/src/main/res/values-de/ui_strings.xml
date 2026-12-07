@@ -658,6 +658,8 @@
     <string name="pipeline_upgrade_title">Letzter Upgrade-Versuch</string>
     <string name="pipeline_calls_title">Add-on-Aufrufe (zum Zurücksetzen tippen)</string>
     <string name="pipeline_calls_line">%1$d gesamt · Suche %2$d · Stream %3$d · Manifest %4$d · Abgleich %5$d · Vorwärmen %6$d</string>
+    <string name="pipeline_jank_title">Bildrate (solange dieses Blatt offen ist)</string>
+    <string name="pipeline_jank_line">%1$d Bilder/s · über 16,6 ms %2$d · über 33 ms %3$d · schlimmstes %4$d ms</string>
     <string name="pipeline_upgrade_track">Titel</string>
     <string name="pipeline_upgrade_outcome">Ergebnis</string>
     <string name="pipeline_upgrade_reason">Grund</string>
@@ -734,4 +736,19 @@
     <string name="friends_error_detail">Freunde: %1$s</string>
     <string name="rooms_queue">Warteschlange</string>
     <string name="rooms_skipped">„%1$s“ übersprungen: keines deiner Add-ons hat es</string>
+    <string name="rooms_private">Privater Raum</string>
+    <string name="bot_in_other_room">Der Bot ist in einem anderen Raum</string>
+    <string name="friends_status_open">Offen</string>
+    <string name="friends_status_ask">Nach Anfrage</string>
+    <string name="friends_status_private">Privat</string>
+    <string name="friends_status_playing">Spielt</string>
+    <string name="friends_my_room">Dein Raum</string>
+    <string name="friends_open_my_room">Öffnen</string>
+    <string name="room_policy_public">Öffentlich</string>
+    <string name="room_policy_ask">Nach Anfrage</string>
+    <string name="room_policy_private">Privat</string>
+    <string name="friends_invite">Einladen</string>
+    <string name="friends_invited">Eingeladen</string>
+    <string name="friends_invite_title">Freund einladen</string>
+    <string name="friends_invite_none">Noch keine Freunde zum Einladen</string>
 </resources>

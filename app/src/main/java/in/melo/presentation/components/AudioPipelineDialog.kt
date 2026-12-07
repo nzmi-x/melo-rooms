@@ -128,6 +128,35 @@ private fun AddonCallsSection(label: Color, secondary: Color) {
 }
 
 /**
+ * Frames per second and how many ran long, counted from Choreographer while this sheet is open
+ * (the callback is posted on show and removed on dismiss, so a closed sheet costs nothing).
+ */
+@Composable
+private fun JankSection(label: Color, secondary: Color) {
+    var second by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(`in`.melo.data.JankSecond()) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val choreographer = android.view.Choreographer.getInstance()
+        val meter = `in`.melo.data.FrameJank()
+        val callback = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                meter.onFrame(frameTimeNanos)?.let { second = it }
+                choreographer.postFrameCallback(this)
+            }
+        }
+        choreographer.postFrameCallback(callback)
+        onDispose { choreographer.removeFrameCallback(callback) }
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Text(stringResource(R.string.pipeline_jank_title), color = label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.pipeline_jank_line, second.frames, second.over16, second.over33, second.worstMs),
+            color = secondary,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp),
+        )
+    }
+}
+
+/**
  * The playing track, stage by stage: the stream that was read, the decoder, any
  * change of rate, the processing Melo applies, and the device it leaves through.
  * A line runs down the stage icons and carries a pulse while the track plays.
@@ -223,6 +252,7 @@ fun AudioPipelineDialog(onDismiss: () -> Unit) {
                 )
                 UpgradeAttemptSection(colors.label, colors.secondaryLabel)
                 AddonCallsSection(colors.label, colors.secondaryLabel)
+                JankSection(colors.label, colors.secondaryLabel)
                 Box(Modifier.fillMaxWidth()) {
                     // The flow redraws every frame while playing; on its own layer, a frame
                     // re-records only these lines, not the rows and the frosted card.

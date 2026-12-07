@@ -661,6 +661,8 @@
     <string name="pipeline_upgrade_title">Último intento de mejora</string>
     <string name="pipeline_calls_title">Llamadas a add-ons (toca para reiniciar)</string>
     <string name="pipeline_calls_line">%1$d en total · búsqueda %2$d · stream %3$d · manifiesto %4$d · coincidencia %5$d · precalentado %6$d</string>
+    <string name="pipeline_jank_title">Fotogramas (mientras esta hoja está abierta)</string>
+    <string name="pipeline_jank_line">%1$d fotogramas/s · más de 16,6 ms %2$d · más de 33 ms %3$d · peor %4$d ms</string>
     <string name="pipeline_upgrade_track">Pista</string>
     <string name="pipeline_upgrade_outcome">Resultado</string>
     <string name="pipeline_upgrade_reason">Motivo</string>
@@ -737,4 +739,19 @@
     <string name="friends_error_detail">Amigos: %1$s</string>
     <string name="rooms_queue">Cola</string>
     <string name="rooms_skipped">Se omitió «%1$s»: ninguno de tus complementos lo tiene</string>
+    <string name="rooms_private">Sala privada</string>
+    <string name="bot_in_other_room">El bot está en otra sala</string>
+    <string name="friends_status_open">Abierta</string>
+    <string name="friends_status_ask">Pedir permiso</string>
+    <string name="friends_status_private">Privada</string>
+    <string name="friends_status_playing">Reproduciendo</string>
+    <string name="friends_my_room">Tu sala</string>
+    <string name="friends_open_my_room">Abrir</string>
+    <string name="room_policy_public">Pública</string>
+    <string name="room_policy_ask">Pedir permiso</string>
+    <string name="room_policy_private">Privada</string>
+    <string name="friends_invite">Invitar</string>
+    <string name="friends_invited">Invitado</string>
+    <string name="friends_invite_title">Invitar a un amigo</string>
+    <string name="friends_invite_none">Aún no hay amigos a quienes invitar</string>
 </resources>
