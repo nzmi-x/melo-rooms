@@ -96,6 +96,8 @@ class RoomPlaybackEngine(
     val botFailures get() = client.botFailures
     val playerLink: StateFlow<LinkStatus> get() = player.link
     val mirrorStats: StateFlow<MirrorStats> get() = mirror.stats
+    /** A track the server refused (its words), once per key. */
+    val trackRejections get() = mirror.rejections
 
     fun start() {
         if (eventJob?.isActive == true) return

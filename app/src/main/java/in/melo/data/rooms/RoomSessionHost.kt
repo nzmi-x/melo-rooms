@@ -53,6 +53,10 @@ object RoomSessionHost {
     val mirrorStats: StateFlow<MirrorStats> = _mirror.asStateFlow()
     private var linkJobs: List<Job> = emptyList()
 
+    private val _trackRejections = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** A track the server refused, for a snackbar. */
+    val trackRejections: SharedFlow<String> = _trackRejections.asSharedFlow()
+
     private var engine: RoomPlaybackEngine? = null
     private var botJob: Job? = null
     private var volume: BotVolumeCoalescer? = null
@@ -99,6 +103,7 @@ object RoomSessionHost {
         linkJobs = listOf(
             scope.launch { created.playerLink.collect { _link.value = it } },
             scope.launch { created.mirrorStats.collect { _mirror.value = it } },
+            scope.launch { created.trackRejections.collect { _trackRejections.tryEmit(it) } },
         )
         botJob = scope.launch { created.botFailures.collect { _botFailures.tryEmit(it) } }
         volume = BotVolumeCoalescer(scope, { created.transport(BotVolume(it)) })

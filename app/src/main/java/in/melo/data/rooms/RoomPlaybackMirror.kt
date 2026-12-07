@@ -32,12 +32,37 @@ data class LocalTrack(
      * add-on lists it under, so every phone resolves it first). A YouTube item (`ytm://`, `yt:`),
      * a device file or anything else is not a provider key: null, and it must be matched first.
      */
-    fun providerKey(): String? = `in`.melo.data.addons.AddonUris.split(mediaId)?.second
+    fun providerKey(): String? = `in`.melo.data.addons.AddonUris.split(mediaId)?.let { (addon, track) ->
+        // A bare add-on track id has no scheme; the add-on's own id is the natural one.
+        RoomKeys.normalize(if (':' in track) track else "$addon:$track")
+    }
+
+    /** This item's own id as a valid room key, for when nothing better is known. */
+    fun rawKey(): String = RoomKeys.normalize(mediaId)
 
     fun ref(key: String) = TrackRef(
         key = key, durationMs = durationMs, isrc = isrc,
         title = title.ifBlank { null }, artist = artist.ifBlank { null }, album = album.ifBlank { null },
     )
+}
+
+/** Room keys as the server accepts them: `^[a-z0-9_-]+:.+$`. */
+object RoomKeys {
+    const val MAX_LENGTH = 256
+
+    /**
+     * Always `scheme:rest`: the scheme lowercased with anything outside `[a-z0-9_-]` turned into `-`
+     * (the server's pattern has no dot), the body stripped of whitespace, a bare id given `local:`,
+     * the whole key capped at [MAX_LENGTH].
+     */
+    fun normalize(raw: String): String {
+        val text = raw.trim()
+        val colon = text.indexOf(':')
+        val (scheme, body) = if (colon > 0) text.substring(0, colon) to text.substring(colon + 1) else "local" to text
+        val cleanScheme = scheme.lowercase().replace(Regex("[^a-z0-9_-]"), "-").ifEmpty { "local" }
+        val cleanBody = body.replace(Regex("\\s+"), "").ifEmpty { "unknown" }
+        return "$cleanScheme:$cleanBody".take(MAX_LENGTH)
+    }
 }
 
 /** What happened in the app-wide player, wherever it was started from. */
@@ -127,8 +152,10 @@ class RoomPlaybackMirror(
     /** Commands queued to the socket and events seen, for the room screen's debug line. */
     val stats: kotlinx.coroutines.flow.StateFlow<MirrorStats> = _stats
 
-    private fun send(message: ClientMessage): Boolean =
-        client.send(message).also { ok -> if (ok) _stats.value = _stats.value.let { it.copy(sent = it.sent + 1) } }
+    private fun send(message: ClientMessage): Boolean {
+        if (message is QueueAdd) lastAdd = message.tracks.map { it.key } to clock()
+        return client.send(message).also { ok -> if (ok) _stats.value = _stats.value.let { it.copy(sent = it.sent + 1) } }
+    }
 
     private var job: Job? = null
     private var startJob: Job? = null
@@ -145,12 +172,20 @@ class RoomPlaybackMirror(
     private var previous: List<LocalTrack> = emptyList()
     /** Canonical room key per media id, as resolved this session. */
     private val keys = HashMap<String, String>()
+    /** Keys the server refused this session; never sent again. */
+    private val unusable = HashSet<String>()
+    private var lastAdd: Pair<List<String>, Long>? = null
+    private val _rejections = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** The server's words for a refused track, once per refused key, for a snackbar. */
+    val rejections: kotlinx.coroutines.flow.SharedFlow<String> = _rejections
+    private var errorJob: Job? = null
 
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch { events.collect { runCatching { handle(it) } } }
         // The room's state can arrive after the player's first report: once this phone turns out to host an
         // empty room while something plays, that item is the room's start (tried once per room).
+        errorJob = scope.launch { client.events.collect { if (it is ErrorMessage) runCatching { rejected(it) } } }
         stateJob = scope.launch {
             client.state.collect { room ->
                 if (!adopted && isHost(room)) {
@@ -165,9 +200,21 @@ class RoomPlaybackMirror(
     fun stop() {
         job?.cancel(); job = null
         stateJob?.cancel(); stateJob = null
+        errorJob?.cancel(); errorJob = null
+        unusable.clear(); lastAdd = null
         current = null; localPlaying = null; adopted = false
         startJob?.cancel(); startJob = null
         lastKey = null; lastStartAt = Long.MIN_VALUE; localKey = null; previous = emptyList(); keys.clear()
+    }
+
+    /** An error right after a queue.add is the server refusing that track: remember its key, stop retrying, say so once. */
+    private fun rejected(error: ErrorMessage) {
+        val (refused, at) = lastAdd ?: return
+        if (clock() - at > BotFailure.RECENT_MS) return
+        if (error.code == "no_bot" || error.code.contains("channel") || error.code.startsWith("bot")) return // the bot's, not a track's
+        lastAdd = null
+        startJob?.cancel(); startJob = null
+        if (unusable.addAll(refused)) _rejections.tryEmit(error.message.ifBlank { error.code })
     }
 
     private fun room() = client.state.value
@@ -202,10 +249,10 @@ class RoomPlaybackMirror(
             matcher.match(track)
         } catch (_: MatchUnavailable) {
             // Not an answer: the room still gets an entry, this phone keeps its stream, and the next start asks again.
-            onUnmatched(track.mediaId, track.mediaId)
-            return track.mediaId
+            onUnmatched(track.rawKey(), track.mediaId)
+            return track.rawKey()
         }
-        val key = matched ?: track.mediaId.also { onUnmatched(it, track.mediaId) }
+        val key = matched?.let(RoomKeys::normalize) ?: track.rawKey().also { onUnmatched(it, track.mediaId) }
         keys[track.mediaId] = key
         return key
     }
@@ -214,8 +261,8 @@ class RoomPlaybackMirror(
     private fun currentPositionNow() = currentPos + if (localPlaying == true) clock() - currentPosAt else 0L
 
     private fun itemStarted(track: LocalTrack, room: RoomState, positionMs: Long = 0) {
-        if (echo.consumeItem(track.mediaId)) { localKey = knownKey(track) ?: track.mediaId; return }
-        val dedupeId = knownKey(track) ?: track.mediaId
+        if (echo.consumeItem(track.mediaId)) { localKey = knownKey(track) ?: track.rawKey(); return }
+        val dedupeId = knownKey(track) ?: track.rawKey()
         localKey = dedupeId
         val now = clock()
         if (dedupeId == lastKey && now - lastStartAt < DEDUPE_MS) return
@@ -229,6 +276,7 @@ class RoomPlaybackMirror(
             try {
                 val key = canonicalKey(track)
                 localKey = key
+                if (key in unusable) return@launch // the server refused it already this session
                 // Part-way through when the match lands (it takes time): the room gets the position as it is now.
                 val position = positionMs + if (localPlaying == true) clock() - startedAt else 0L
                 val r = client.state.value
@@ -284,7 +332,7 @@ class RoomPlaybackMirror(
                 val known = room.queue.mapTo(HashSet()) { it.key }
                 val inserted = event.items.filter { it.mediaId !in oldIds }
                 scope.launch {
-                    val added = inserted.map { it to canonicalKey(it) }.filter { (_, k) -> k !in known }
+                    val added = inserted.map { it to canonicalKey(it) }.filter { (_, k) -> k !in known && k !in unusable }
                     if (added.isNotEmpty()) send(QueueAdd(added.map { (t, k) -> t.ref(k) }))
                 }
             }

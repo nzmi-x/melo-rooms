@@ -10,6 +10,7 @@ package `in`.melo.data.rooms
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -163,7 +164,7 @@ class RoomMirrorTest {
     @Test fun anAddonRowIsKeyedByItsOwnTrackId() = runTest {
         val server = server(); val host = peer(server, "host"); runCurrent()
         host.player.userPlays(LocalTrack("addon:qobuz:123", "Q", "A", durationMs = 100_000)); settle()
-        assertEquals("123", (host.sent[0] as QueueAdd).tracks.single().key)
+        assertEquals("qobuz:123", (host.sent[0] as QueueAdd).tracks.single().key)
     }
 
     @Test fun pauseResumeSeekAndSkipEachMirrorOnce() = runTest {
@@ -304,8 +305,7 @@ class RoomKeyMatchTest {
 
     private class Peer(val client: RoomClient, val engine: RoomPlaybackEngine, val player: AppPlayer, val sent: MutableList<ClientMessage>)
 
-    private fun TestScope.peer(matcher: RoomKeyMatcher): Peer {
-        val server = FakeSessionServer({ testScheduler.currentTime })
+    private fun TestScope.peer(server: FakeSessionServer = FakeSessionServer({ testScheduler.currentTime }), matcher: RoomKeyMatcher): Peer {
         val sent = mutableListOf<ClientMessage>()
         val recording = RoomConnector { url, block ->
             server.connector.connect(url) { s ->
@@ -341,7 +341,7 @@ class RoomKeyMatchTest {
     @Test fun theSameIdTwiceAsksOnceForAnAnswerAndForANoAnswer() = runTest {
         var asks = 0
         val matcher = CachingKeyMatcher(backgroundScope, { asks++; if (it.mediaId.endsWith("aaa")) "qobuz:1" else null })
-        val host = peer(matcher); runCurrent()
+        val host = peer(matcher = matcher); runCurrent()
         val other = LocalTrack("ytm://track/zzz", "Nope", "X", durationMs = 1000)
         host.player.userPlays(yt); settle(); host.player.userPlays(other); settle(5_000)
         host.player.userPlays(yt); settle(5_000); host.player.userPlays(other); settle(5_000)
@@ -371,12 +371,34 @@ class RoomKeyMatchTest {
         assertTrue(host.sent.filterIsInstance<QueueAdd>().any { it.tracks.single().key == "qobuz:3" })
     }
 
+    @Test fun aMatchResultIsNormalisedBeforeUse() = runTest {
+        val host = peer { "  Qobuz Hi:12 34 " }
+        runCurrent(); host.player.userPlays(yt); settle()
+        assertEquals("qobuz-hi:1234", host.sent.filterIsInstance<QueueAdd>().single().tracks.single().key)
+    }
+
+    @Test fun aServerErrorFrameMarksTheKeyUnusableAndStopsRetries() = runTest {
+        val server = FakeSessionServer({ testScheduler.currentTime }).also { it.rejectKey = { k -> k.startsWith("bad:") } }
+        val host = peer(server) { if (it.mediaId.endsWith("aaa")) "bad:1" else "good:2" }
+        val said = mutableListOf<String>()
+        backgroundScope.launch { host.engine.trackRejections.collect { said += it } }
+        runCurrent(); host.player.userPlays(yt); settle(4_000)
+        assertEquals(1, said.size)
+        assertTrue(said.single().startsWith("String should match pattern"))
+        assertEquals(1, host.sent.count { it is QueueAdd })
+        host.player.userPlays(LocalTrack("ytm://track/other", "O", "A", durationMs = 1000)); settle(4_000)
+        host.player.userPlays(yt); settle(6_000) // the refused one again, well outside the dedupe window
+        assertEquals(2, host.sent.count { it is QueueAdd }) // only the good one was added; the bad key was never resent
+        assertEquals(1, said.size) // and said once
+        assertTrue(host.client.state.value.queue.none { it.key == "bad:1" })
+    }
+
     @Test fun aProviderKeyIsSentUnchangedWithoutAsking() = runTest {
         var asks = 0
         val host = peer { asks++; "never" }
         runCurrent(); host.player.userPlays(LocalTrack("addon:qobuz:123", "Q", "A", durationMs = 1000)); settle()
         assertEquals(0, asks)
-        assertEquals("123", host.sent.filterIsInstance<QueueAdd>().single().tracks.single().key)
+        assertEquals("qobuz:123", host.sent.filterIsInstance<QueueAdd>().single().tracks.single().key)
     }
 
     @Test fun localPlaybackKeepsPlayingWhileTheMatchIsPending() = runTest {
@@ -455,4 +477,21 @@ class CachingKeyMatcherTest {
         assertEquals("qobuz:1", m.match(t)); assertEquals("qobuz:1", m.match(t))
         assertEquals(2, asks)
     }
+}
+
+class RoomKeysTest {
+    private fun n(s: String) = RoomKeys.normalize(s)
+    @Test fun theSchemeIsLowercased() = assertEquals("youtube:abc", n("YouTube:abc"))
+    @Test fun aValidKeyIsUnchanged() { assertEquals("ytm:track:x", n("ytm:track:x")); assertEquals("ytm://track/aaa", n("ytm://track/aaa")) }
+    @Test fun aBareIdGetsLocal() = assertEquals("local:abc123", n("abc123"))
+    @Test fun spacesAndOddCharactersInTheSchemeAreNormalised() = assertEquals("you-tube-x:abc", n("You Tube.X:abc"))
+    @Test fun whitespaceInTheBodyIsDroppedAndTheBodyTrimmed() = assertEquals("qobuz:1234", n("  qobuz:  12 34\t "))
+    @Test fun anEmptyBodyStillMatchesThePattern() = assertTrue(Regex("^[a-z0-9_-]+:.+$").matches(n("qobuz:")))
+    @Test fun aVeryLongKeyIsCappedAt256() { val k = n("ytm:" + "x".repeat(400)); assertEquals(256, k.length); assertTrue(k.startsWith("ytm:xxx")) }
+    @Test fun everyResultMatchesTheServersPattern() {
+        val pattern = Regex("^[a-z0-9_-]+:.+$")
+        for (raw in listOf("", " ", ":", ":x", "A B:c d", "Ünï:code", "http://x/y z", "a".repeat(500))) assertTrue(raw, pattern.matches(n(raw)))
+    }
+    @Test fun anAddonRowWithABareTrackIdGetsItsAddonAsScheme() =
+        assertEquals("qobuz:123", LocalTrack("addon:qobuz:123").providerKey())
 }

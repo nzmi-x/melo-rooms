@@ -81,6 +81,13 @@ fun ListenScreen(model: MeloModel, navController: NavHostController, paddingValu
         }
     }
 
+    // A track the server refused: its words, once.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        `in`.melo.data.rooms.RoomSessionHost.trackRejections.collect { message ->
+            runCatching { model.showMessage(context.getString(R.string.rooms_banner_error, message)) }
+        }
+    }
+
     val topBarScroll = `in`.melo.presentation.components.rememberScrolledUnder()
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(topBarScroll.connection),

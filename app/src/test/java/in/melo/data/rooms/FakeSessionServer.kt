@@ -32,6 +32,8 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
         set(value) { field = value; broadcastState() }
 
     /** What the bot would list on `bot.refresh`, and how many refreshes it was asked for. */
+    /** Keys the server's TrackRef validation refuses (error frame, nothing stored). */
+    var rejectKey: (String) -> Boolean = { false }
     var botChannels: List<BotChannel> = emptyList()
     var refreshes = 0
 
@@ -87,7 +89,10 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
             }
             is Ping -> me.out.trySend(encode(PongMessage(message.t0.toDouble(), now())))
             ClaimHost -> if (hostId == null) { hostId = id; broadcastState() }
-            is QueueAdd -> hostOnly { queue += message.tracks; broadcast(QueueMessage(queue.toList())) }
+            is QueueAdd -> hostOnly {
+                if (message.tracks.any { rejectKey(it.key) }) me.out.trySend(encode(ErrorMessage("invalid_track", "String should match pattern ^[a-z0-9_-]+:.+$")))
+                else { queue += message.tracks; broadcast(QueueMessage(queue.toList())) }
+            }
             is QueueRemove -> hostOnly { queue.removeAt(message.index); broadcast(QueueMessage(queue.toList())) }
             is Play -> hostOnly { startTrack(message.index) }
             Skip -> hostOnly { if (index + 1 < queue.size) startTrack(index + 1) }
