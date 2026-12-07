@@ -97,6 +97,9 @@ data class AddonSearchResponse(@SerialName("tracks") val tracks: List<AddonTrack
 
 @Serializable
 data class AddonTrack(
+    /** The origin names its rows `key`; other add-ons say `id`. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("key")
     @SerialName("id") val id: String = "",
     @SerialName("title") val title: String = "",
     @SerialName("artist") val artist: String = "",
@@ -105,6 +108,8 @@ data class AddonTrack(
     @SerialName("duration") val duration: Double? = null,
     /** Some publishers send milliseconds under another name. */
     @SerialName("durationMs") val durationMs: Double? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("cover")
     @SerialName("artworkURL") val artworkURL: String? = null,
     @SerialName("albumArtworkURL") val albumArtworkURL: String? = null,
     @SerialName("format") val format: String = "",
@@ -112,6 +117,9 @@ data class AddonTrack(
     @SerialName("audioMode") val audioMode: String? = null,
     @SerialName("audioModes") val audioModes: List<String> = emptyList(),
     @SerialName("atmos") val atmos: Boolean? = null,
+    /** What the row measured, when it states no text: Hz (or kHz) and bits. */
+    @SerialName("sampleRate") val sampleRate: Double? = null,
+    @SerialName("bitDepth") val bitDepth: Double? = null,
     /** A URL for the row itself, tried when `/stream` has nothing. */
     @SerialName("streamURL") val streamURL: String? = null,
 ) {
@@ -129,8 +137,16 @@ data class AddonTrack(
         get() = atmos == true ||
             ATMOS_HINT.containsMatchIn("$audioQuality ${audioMode.orEmpty()} ${audioModes.joinToString(" ")} $format")
 
-    val isHiRes: Boolean get() = HI_RES_HINT.containsMatchIn("$audioQuality $format")
-    val isLossless: Boolean get() = isHiRes || LOSSLESS_HINT.containsMatchIn("$audioQuality $format")
+    val sampleRateHz: Int?
+        get() = sampleRate?.takeIf { it > 0 }?.let { if (it < 1000) (it * 1000).toInt() else it.toInt() }
+    val bits: Int? get() = bitDepth?.takeIf { it > 0 }?.toInt()
+
+    /** Measured fields count when the text is silent: CD depth or better at a stated rate is lossless. */
+    private val measuredLossless: Boolean get() = (bits ?: 0) >= 16 && (sampleRateHz ?: 0) > 0
+    private val measuredHiRes: Boolean get() = (bits ?: 0) >= 24 && (sampleRateHz ?: 0) > 0
+
+    val isHiRes: Boolean get() = HI_RES_HINT.containsMatchIn("$audioQuality $format") || measuredHiRes
+    val isLossless: Boolean get() = isHiRes || measuredLossless || LOSSLESS_HINT.containsMatchIn("$audioQuality $format")
 }
 
 private const val MAX_PLAUSIBLE_SECONDS = 20_000.0

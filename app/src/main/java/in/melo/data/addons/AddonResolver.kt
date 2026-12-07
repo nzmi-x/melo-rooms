@@ -74,6 +74,8 @@ data class StreamFormat(val isLossless: Boolean?, val bitDepth: Int?, val sample
                 codec != null && LOSSY_CODECS.any { codec.startsWith(it) } -> false
                 LOSSLESS_WORDS.containsMatchIn(stream.qualityText) -> true
                 LOSSY_WORDS.containsMatchIn(stream.qualityText) -> false
+                // Text and codec say nothing: the measured depth and rate do.
+                (stream.bits ?: 0) >= 16 && (stream.sampleRateHz ?: 0) > 0 -> true
                 else -> null
             }
             return StreamFormat(lossless, stream.bits, stream.sampleRateHz, stream.kbps)

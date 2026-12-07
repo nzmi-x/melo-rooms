@@ -174,3 +174,67 @@ class OriginStreamShapeTest {
         assertEquals(null, AddonTrack().durationSec)
     }
 }
+
+/** The origin's search row states bitDepth and sampleRate but no quality text. */
+class OriginRowQualityTest {
+    private val row = """{"key":"qobuz:216550501","provider":"qobuz","title":"Song","artist":"Artist","album":"Album","durationMs":216000,"isrc":"USRC17607839","cover":"https://c.example/1.jpg","bitDepth":24,"sampleRate":44100}"""
+    private fun decode(json: String = row) = AddonClient.JSON.decodeFromString<AddonTrack>(json)
+
+    @Test fun theRowIsReadByItsKeyAndCover() {
+        val r = decode()
+        assertEquals("qobuz:216550501", r.id)
+        assertEquals("https://c.example/1.jpg", r.artwork)
+        assertEquals(216, r.durationSec)
+    }
+
+    @Test fun anIdAndAKeyTogetherDoNotBreakTheRow() {
+        assertEquals("a", decode("""{"id":"a","key":"a","title":"T"}""").id)
+    }
+
+    @Test fun measuredDepthAndRateMakeItLosslessAndHiResWithNoText() {
+        val r = decode()
+        assertTrue(r.isLossless)
+        assertTrue(r.isHiRes)
+    }
+
+    @Test fun sixteenBitAtCdRateIsLosslessButNotHiRes() {
+        val r = decode("""{"key":"k","bitDepth":16,"sampleRate":44100}""")
+        assertTrue(r.isLossless); assertFalse(r.isHiRes)
+    }
+
+    @Test fun aDepthWithoutARateAndARateWithoutADepthStayUnknown() {
+        assertFalse(decode("""{"key":"k","bitDepth":24}""").isLossless)
+        assertFalse(decode("""{"key":"k","sampleRate":44100}""").isLossless)
+        assertFalse(decode("""{"key":"k","bitDepth":8,"sampleRate":44100}""").isLossless)
+        assertFalse(AddonTrack(title = "T").isLossless)
+    }
+
+    @Test fun theTextHintsStillCountOnTheirOwn() {
+        assertTrue(AddonTrack(audioQuality = "LOSSLESS").isLossless)
+        assertTrue(AddonTrack(format = "flac").isLossless)
+    }
+
+    @Test fun kilohertzInTheRateFieldIsRead() {
+        assertEquals(44_100, decode("""{"key":"k","bitDepth":16,"sampleRate":44.1}""").sampleRateHz)
+    }
+
+    @Test fun theRowSurvivesTheMatcherAndIsPreferredOverAnUnmeasuredOne() {
+        val target = AddonMatcher.Target("Song", "Artist", durationSec = 216, album = "Album")
+        val origin = decode()
+        val plain = AddonTrack(id = "p", title = "Song", artist = "Artist", album = "Album", duration = 216.0)
+        val ranked = AddonMatcher.ranked(listOf(plain, origin), target)
+        assertTrue("ranked out: $ranked", ranked.any { it.id == "qobuz:216550501" })
+        val kept = ranked.filter { AddonMatcher.sharesArtist(target.artist, it.artist) }
+        val (same, unknown, other) = AddonMatcher.splitByLength(kept, target, 5)
+        assertTrue(same.any { it.id == "qobuz:216550501" })
+        assertTrue(other.isEmpty())
+        assertEquals("qobuz:216550501", AddonResolver.preferred(same + unknown, target, 3).first().id)
+    }
+
+    @Test fun aStreamAnswerWithOnlyMeasuredFieldsIsLossless() {
+        val s = AddonClient.JSON.decodeFromString<AddonStream>("""{"url":"https://o.example/a","bitDepth":24,"sampleRate":48000}""")
+        assertEquals(true, StreamFormat.of(s).isLossless)
+        val lossy = AddonClient.JSON.decodeFromString<AddonStream>("""{"url":"https://o.example/a","codec":"aac","bitDepth":16,"sampleRate":44100}""")
+        assertEquals(false, StreamFormat.of(lossy).isLossless)
+    }
+}
