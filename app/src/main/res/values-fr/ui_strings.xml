@@ -658,6 +658,11 @@
     <string name="addons_server_handles">La recherche et la résolution sans perte sont gérées par votre serveur.</string>
     <string name="upgrade_failed">Échec de la mise à niveau : %s</string>
     <string name="upgrade_no_addon">Aucun add-on sans perte n\'est configuré</string>
+    <string name="pipeline_upgrade_title">Dernière tentative de mise à niveau</string>
+    <string name="pipeline_upgrade_track">Titre</string>
+    <string name="pipeline_upgrade_outcome">Résultat</string>
+    <string name="pipeline_upgrade_reason">Raison</string>
+    <string name="pipeline_upgrade_stream">Flux</string>
     <string name="prefetch_title">Précharger mes playlists</string>
     <string name="prefetch_subtitle">Prépare en qualité sans perte, sur le serveur, les titres des playlists et albums que vous ouvrez. Seuls les titres et les artistes sont envoyés.</string>
     <string name="prefetch_status">Préchargement : %1$d en attente · %2$d en cours · %3$d terminés · %4$d échecs</string>

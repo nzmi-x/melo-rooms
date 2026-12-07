@@ -17,7 +17,7 @@ class AddonPresetsTest {
     private class FakeSink(initial: List<String> = emptyList()) : AddonPresets.Sink {
         val urls = initial.toMutableList()
         val added = mutableListOf<String>()
-        override fun hasUrl(url: String) = urls.any { AddonClient.normalizeBase(it).equals(AddonClient.normalizeBase(url), true) }
+        override fun hasUrl(url: String) = urls.any { AddonUrls.same(it, url) }
         override fun add(url: String, manifest: AddonManifest) { urls += url; added += manifest.id }
         override fun addFirst(url: String, manifest: AddonManifest) { urls.add(0, url); added += manifest.id }
         fun removeByUrl(url: String) { urls.removeAll { it == url } }
@@ -172,5 +172,60 @@ class AddonPresetsTest {
         val seen = FakeSeen().also { it.ids += listOf("monochrome-lossless", "rezen") }
         assertEquals(0, AddonPresets.retireStock(registry, seen, FakeFlag()))
         assertEquals(listOf(origin), registry.list)
+    }
+
+    // ── duplicates ───────────────────────────────────────────────────────────
+
+    private fun entry(id: String, url: String, name: String = "Listen Together Origin", enabled: Boolean = true) = AddonPresets.Installed(id, url, name, enabled)
+
+    @Test fun anOriginInAnotherSpellingIsNotAddedAgain() {
+        for (spelling in listOf(
+            AddonPresets.ORIGIN_URL + "/",
+            AddonPresets.ORIGIN_URL.replace("https://origin", "HTTPS://ORIGIN") + "/manifest.json",
+            AddonPresets.ORIGIN_URL + "?v=2#top",
+            "  " + AddonPresets.ORIGIN_URL + "  ",
+        )) {
+            val sink = FakeSink(listOf(spelling))
+            assertFalse(spelling, AddonPresets.ensureOrigin(sink))
+            assertTrue(sink.added.isEmpty())
+        }
+    }
+
+    @Test fun twoOriginEntriesCollapseToTheFirstEnabledExactOne() {
+        val entries = listOf(
+            entry("a", AddonPresets.ORIGIN_URL.substringBeforeLast('/') + "/oldtoken", enabled = true), // an older build's address
+            entry("b", AddonPresets.ORIGIN_URL + "/", enabled = false),
+            entry("c", AddonPresets.ORIGIN_URL, enabled = true),
+            entry("d", AddonPresets.ORIGIN_URL, enabled = true),
+            AddonPresets.Installed("u", "https://my.addon.example", "Mine"),
+        )
+        assertEquals(setOf("a", "b", "d"), AddonPresets.duplicates(entries))
+    }
+
+    @Test fun startupDeletesTheExtrasAndKeepsTheOneAndOtherAddons() {
+        val registry = FakeRegistry(entry("a", AddonPresets.ORIGIN_URL), entry("b", AddonPresets.ORIGIN_URL + "/"), mine)
+        assertEquals(1, AddonPresets.dedupe(registry))
+        assertEquals(listOf("a", "u1"), registry.list.map { it.id })
+        assertEquals(0, AddonPresets.dedupe(registry)) // idempotent
+    }
+
+    @Test fun readingTheStoreCollapsesCopiesOfAnyAddonToTheFirstEnabled() {
+        val entries = listOf(
+            entry("x", "https://my.addon.example/", "Mine", enabled = false),
+            entry("y", "https://MY.addon.example", "Mine", enabled = true),
+            entry("z", "https://my.addon.example/other", "Other"),
+        )
+        assertEquals(setOf("x"), AddonPresets.duplicates(entries))
+    }
+
+    @Test fun aSingleOriginEntryAndANoOpListAreLeftAlone() {
+        assertTrue(AddonPresets.duplicates(listOf(entry("a", AddonPresets.ORIGIN_URL))).isEmpty())
+        assertTrue(AddonPresets.duplicates(emptyList()).isEmpty())
+    }
+
+    @Test fun addressKeysKeepThePathExactlyAndIgnoreTheRest() {
+        assertEquals("https://h.example/addon/AbC", AddonUrls.key(" HTTPS://H.Example/addon/AbC/?q=1#f "))
+        assertFalse(AddonUrls.same("https://h.example/addon/AbC", "https://h.example/addon/abc")) // the token is case-sensitive
+        assertTrue(AddonUrls.same("https://h.example/a/manifest.json", "https://h.example/a"))
     }
 }

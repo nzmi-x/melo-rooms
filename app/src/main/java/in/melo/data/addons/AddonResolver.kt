@@ -207,6 +207,10 @@ object AddonResolver {
         stream
     }
 
+    /** What the last look for a copy found, row by row, for the diagnostics sheet. */
+    @Volatile var lastDiagnosis: String? = null
+        internal set
+
     /** Lets [key] be looked for again at once, when the listener asks for it by hand. */
     fun forgetMiss(key: String) {
         for (each in listOf(key, "$key$DOWNLOAD_KEY")) {
@@ -237,12 +241,21 @@ object AddonResolver {
             // Not played from the first note unless the credits and the runtime agree.
             var matches = AddonMatcher.ranked(candidates, target)
             if (target.artist.isNotBlank()) matches = matches.filter { AddonMatcher.sharesArtist(target.artist, it.artist) }
+            val rows = candidates.size
+            val related = matches.size
             if (target.durationSec != null) {
-                val (same, other) = matches.partition { AddonMatcher.withinSeconds(it, target, slack) }
+                // A row that states no length cannot be told apart by length: it stays, behind those that agree,
+                // and the audition (the decoder's length) and the file's size decide. Only a stated length that
+                // disagrees rules a row out.
+                val (same, unknown, other) = AddonMatcher.splitByLength(matches, target, slack)
                 if (other.isNotEmpty()) {
                     Log.d(TAG, "${config.name}: ${other.size} match(es) for '${target.title}' outside ±${slack}s of ${target.durationSec}s")
                 }
-                matches = same
+                lastDiagnosis = "query '$query': $rows rows, $related by title/artist, ${same.size} within ±${slack}s of ${target.durationSec}s, " +
+                    "${unknown.size} with no length, ${other.size} outside (${other.take(3).joinToString { "${it.durationSec}s" }.ifEmpty { "-" }})"
+                matches = same + unknown
+            } else {
+                lastDiagnosis = "query '$query': $rows rows, $related by title/artist (no length to compare)"
             }
             if (matches.isEmpty()) continue
             return streamBest(config, matches, target, maxOf(SAME_RECORDING_SEC, slack), slack, fileOnly)
@@ -290,17 +303,22 @@ object AddonResolver {
         val stream = attempt(config) { streamFrom(config, row.id) }
             ?.takeIf { it.url.isNotBlank() && it.error.isNullOrBlank() }
             ?: row.streamURL?.takeIf { it.isNotBlank() }?.let { AddonStream(url = it, format = row.format, audioQuality = row.audioQuality) }
-            ?: return null
+            ?: run { lastDiagnosis = "'${row.title}': /stream for ${row.id} gave no usable address"; return null }
         if (stream.isEncrypted) {
             Log.w(TAG, "${config.name} offered a protected stream for '${row.title}'; refused")
+            lastDiagnosis = "'${row.title}': the stream is protected; refused"
             return null
         }
-        if (!stream.url.startsWith("https://") && !stream.url.startsWith("http://")) return null
+        if (!stream.url.startsWith("https://") && !stream.url.startsWith("http://")) {
+            lastDiagnosis = "'${row.title}': the stream address is not http(s)"
+            return null
+        }
         if (fileOnly && stream.transport != StreamTransport.File) return null
         val resolved = ResolvedStream(config.id, config.name, row.id, stream, row.durationSec)
         val expected = target?.durationSec ?: row.durationSec
         if (expected != null && stream.transport == StreamTransport.File && cutShort(resolved, expected, slack)) {
             Log.w(TAG, "${config.name} served too little audio for '${row.title}' (a preview or a cut-off file)")
+            lastDiagnosis = "'${row.title}': the file is too small for $expected s (a preview or a cut-off file)"
             return null
         }
         return resolved

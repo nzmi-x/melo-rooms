@@ -123,6 +123,50 @@ internal object UpgradeReports {
     internal fun resetSession() { announced = false; noAddonAnnounced = false; _last.set(null) }
 }
 
+/** The last attempt to upgrade a track to an add-on's copy, in words, for the audio pipeline sheet. */
+internal data class UpgradeAttempt(
+    val title: String,
+    val outcome: Outcome,
+    /** Why, in the words of the guard that decided. */
+    val reason: String,
+    /** The stream's own fields, when there was a stream. */
+    val stream: String? = null,
+) {
+    enum class Outcome { Switched, NoCopy, NotWorthIt, WrongLength, TooLittleLeft, AuditionFailed, QueueMoved, NoAddon }
+
+    /** What the sheet shows, label first. */
+    enum class Field { Track, Outcome, Reason, Stream }
+
+    fun rows(): List<Pair<Field, String>> = buildList {
+        add(Field.Track to title.ifBlank { "-" })
+        add(Field.Outcome to outcome.name)
+        add(Field.Reason to reason.ifBlank { "-" })
+        stream?.let { add(Field.Stream to it) }
+    }
+
+    companion object {
+        /** Every field of a stream answer that a guard looks at, as stated (a dash for what it does not say). */
+        fun describe(s: `in`.melo.data.addons.AddonStream, durationSec: Int?, host: String?): String {
+            val f = `in`.melo.data.addons.StreamFormat.of(s)
+            return "format=${s.format.ifBlank { "-" }} quality=${s.quality.ifBlank { "-" }} lossless=${f.isLossless ?: "?"} " +
+                "depth=${f.bitDepth ?: "-"} rate=${f.sampleRateHz ?: "-"} kbps=${f.kbps ?: "-"} duration=${durationSec ?: "-"}s host=${host ?: "-"}"
+        }
+    }
+}
+
+/** The latest [UpgradeAttempt]; one is enough to read why the last track stayed as it was. */
+internal object UpgradeAttempts {
+    private val _last = kotlinx.coroutines.flow.MutableStateFlow<UpgradeAttempt?>(null)
+    val last: kotlinx.coroutines.flow.StateFlow<UpgradeAttempt?> = _last
+
+    fun record(attempt: UpgradeAttempt) {
+        _last.value = attempt
+        `in`.melo.data.diagnostics.DiagnosticLog.record("upgrade", "${attempt.outcome} '${attempt.title}': ${attempt.reason}")
+    }
+
+    internal fun clear() { _last.value = null }
+}
+
 /** What an audition came to. */
 internal sealed interface AuditionResult {
     /** Opened, agreed on length and format, and buffered [bufferedTo] ms ahead. */

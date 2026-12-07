@@ -235,7 +235,10 @@ internal class LosslessUpgrader(
         val id = item.mediaId
         // With nothing to ask, say so (once a session) instead of silently finding no copy.
         if (NetworkMonitor.online.value && id !in refused &&
-            !UpgradeReports.requested(AddonResolver.playbackAddons().size + if (AddonResolver.jioSaavnOn()) 1 else 0)) return
+            !UpgradeReports.requested(AddonResolver.playbackAddons().size + if (AddonResolver.jioSaavnOn()) 1 else 0)) {
+            UpgradeAttempts.record(UpgradeAttempt(item.mediaMetadata.title?.toString().orEmpty(), UpgradeAttempt.Outcome.NoAddon, "no add-on is configured to ask"))
+            return
+        }
         if (!canAsk() || id in refused || (!byHand && id in asked)) return
         if (job?.isActive == true) {
             if (jobFor == id) return
@@ -282,26 +285,41 @@ internal class LosslessUpgrader(
 
             val found = shelved.remove(id) ?: withContext(Dispatchers.IO) { AddonResolver.directStream(id, target, lossyFallback = true) }
             answered = true
+            val title = target.title
+            fun note(outcome: UpgradeAttempt.Outcome, reason: String, stream: ResolvedStream? = null) = UpgradeAttempts.record(
+                UpgradeAttempt(title, outcome, reason, stream?.let { UpgradeAttempt.describe(it.stream, it.durationSec, UpgradeFailure.hostOf(it.stream.url)) }),
+            )
             if (found == null) {
                 Log.d(TAG, "no add-on copy of '${target.title}' to switch to")
+                note(UpgradeAttempt.Outcome.NoCopy, AddonResolver.lastDiagnosis ?: "no add-on answered for it")
                 return
             }
             if (!LosslessUpgrade.worthSwapping(found.format, playingKbps)) {
                 Log.d(TAG, "'${target.title}': ${found.format.summary} is not worth a switch over ${playingKbps ?: "~${LosslessUpgrade.YOUTUBE_KBPS}"} kbps")
+                note(UpgradeAttempt.Outcome.NotWorthIt, "${found.format.summary} against ${playingKbps ?: "~${LosslessUpgrade.YOUTUBE_KBPS}"} kbps playing", found)
                 return
             }
             if (found.durationSec != null && !LosslessUpgrade.sameRecording(found.durationSec, target.durationSec, slack)) {
                 Log.d(TAG, "'${target.title}': copy runs ${found.durationSec}s against ${target.durationSec}s, outside ±${slack}s")
+                note(UpgradeAttempt.Outcome.WrongLength, "copy runs ${found.durationSec}s against ${target.durationSec}s, outside ±${slack}s", found)
                 return
             }
             val at = player.currentPosition
             if (!LosslessUpgrade.enoughLeft(at, player.duration)) {
                 Log.d(TAG, "'${target.title}': too little of the track left to switch")
+                note(UpgradeAttempt.Outcome.TooLittleLeft, "${(player.duration - at) / 1000}s left, under ${LosslessUpgrade.MIN_REMAINING_MS / 1000}s", found)
                 return
             }
             // The copy is proved on a silent player while the item that is playing carries on; only a
             // proved copy is swapped in, and a failure is reported (log, diagnostics, first-time snackbar).
-            UpgradeFlow.attempt(found, { audition(item, found, at, playingMs ?: 0L, slack) }) { stream, provedTo ->
+            UpgradeFlow.attempt(
+                found,
+                { audition(item, found, at, playingMs ?: 0L, slack) },
+                report = { failure ->
+                    UpgradeReports.failed(failure)
+                    note(UpgradeAttempt.Outcome.AuditionFailed, failure.detail(), found)
+                },
+            ) { stream, provedTo ->
                 finishSwitch(item, stream, target.title, playingMs ?: 0L, slack, provedTo)
             }
         } finally {
@@ -327,10 +345,15 @@ internal class LosslessUpgrader(
         if (now?.mediaId != id || LosslessUpgrade.isMarked(now.localConfiguration?.uri)) {
             shelved[id] = found
             Log.d(TAG, "'$title': proved, but the queue moved on; kept for a return")
+            UpgradeAttempts.record(UpgradeAttempt(title, UpgradeAttempt.Outcome.QueueMoved, "proved, but the queue moved on; kept for a return"))
             return
         }
         if (!LosslessUpgrade.enoughLeft(player.currentPosition, player.duration)) return
         switch(now, found, playingMs, slack, proved)
+        UpgradeAttempts.record(UpgradeAttempt(
+            title, UpgradeAttempt.Outcome.Switched, "swapped at ${player.currentPosition}ms (proved through ${proved}ms)",
+            UpgradeAttempt.describe(found.stream, found.durationSec, UpgradeFailure.hostOf(found.stream.url)),
+        ))
     }
 
     /**

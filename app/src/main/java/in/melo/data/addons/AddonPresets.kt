@@ -36,7 +36,7 @@ object AddonPresets {
     )
 
     /** An add-on as the store lists it. */
-    data class Installed(val id: String, val url: String, val name: String)
+    data class Installed(val id: String, val url: String, val name: String, val enabled: Boolean = true)
 
     interface Registry {
         fun installed(): List<Installed>
@@ -72,7 +72,44 @@ object AddonPresets {
         return removed
     }
 
-    private fun sameAddress(a: String, b: String) = AddonClient.normalizeBase(a).equals(AddonClient.normalizeBase(b), ignoreCase = true)
+    private fun sameAddress(a: String, b: String) = AddonUrls.same(a, b)
+
+    /** Whether [entry] is the origin: its address (token and all), or a copy an older build seeded under the origin's name on its host. */
+    private fun isOrigin(entry: Installed): Boolean {
+        val origin = all.first()
+        return AddonUrls.same(entry.url, ORIGIN_URL) ||
+            (entry.name == origin.name && AddonUrls.hostOf(entry.url) == AddonUrls.hostOf(ORIGIN_URL))
+    }
+
+    /**
+     * The ids to delete so the origin is listed once: of its entries, the first enabled one with the
+     * exact address stays (else the first exact one, else the first enabled, else the first). Every other
+     * add-on with the same normalised address as another is a copy too, and only the first enabled stays.
+     */
+    fun duplicates(entries: List<Installed>): Set<String> {
+        val drop = mutableSetOf<String>()
+        val origins = entries.filter(::isOrigin)
+        if (origins.size > 1) {
+            val keep = origins.firstOrNull { it.enabled && AddonUrls.same(it.url, ORIGIN_URL) }
+                ?: origins.firstOrNull { AddonUrls.same(it.url, ORIGIN_URL) }
+                ?: origins.firstOrNull { it.enabled } ?: origins.first()
+            drop += origins.filter { it !== keep }.map { it.id }
+        }
+        for ((_, group) in entries.filter { it.id !in drop && !isOrigin(it) }.groupBy { AddonUrls.key(it.url) }) {
+            if (group.size > 1) {
+                val keep = group.firstOrNull { it.enabled } ?: group.first()
+                drop += group.filter { it !== keep }.map { it.id }
+            }
+        }
+        return drop
+    }
+
+    /** Deletes the copies [duplicates] names. Returns how many. */
+    fun dedupe(registry: Registry): Int {
+        val drop = duplicates(registry.installed())
+        drop.forEach(registry::remove)
+        return drop.size
+    }
 
     /** Where seeded presets go. [AddonStore] is the real one; tests use a double. */
     interface Sink {
@@ -129,11 +166,12 @@ object AddonPresets {
             override fun seen(): Set<String> = prefs.getStringSet("seen", emptySet()).orEmpty().toSet()
             override fun markSeen(ids: Set<String>) { prefs.edit().putStringSet("seen", seen() + ids).apply() }
         }
+        val registry = object : Registry {
+            override fun installed() = store.addons.value.map { Installed(it.id, it.url, it.name, it.enabled) }
+            override fun remove(id: String) = store.remove(id)
+        }
         retireStock(
-            object : Registry {
-                override fun installed() = store.addons.value.map { Installed(it.id, it.url, it.name) }
-                override fun remove(id: String) = store.remove(id)
-            },
+            registry,
             seenStore,
             object : DoneFlag {
                 override var done: Boolean
@@ -152,5 +190,8 @@ object AddonPresets {
         seed(sink, seenStore)
         // After the seed, whatever it did or did not do: the origin must be there.
         ensureOrigin(sink) { android.util.Log.w("MeloAddons", it) }
+        // …and listed once.
+        val dropped = dedupe(registry)
+        if (dropped > 0) android.util.Log.w("MeloAddons", "removed $dropped duplicate add-on entr${if (dropped == 1) "y" else "ies"}")
     }
 }

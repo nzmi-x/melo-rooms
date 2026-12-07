@@ -120,4 +120,22 @@ class UpgradeReportTest {
         assertEquals(1, auditions)
         assertEquals(3, logs.size)
     }
+
+    @Test fun theSheetShowsTheLastAttemptsReasonAndStreamFields() {
+        val stream = `in`.melo.data.addons.AddonStream(url = "https://origin.tinymong.dev/audio/x", format = "flac", quality = "24-bit/48kHz", sampleRate = 48000.0, bitDepth = 24.0)
+        val attempt = UpgradeAttempt(
+            "There She Goes", UpgradeAttempt.Outcome.WrongLength, "copy runs 302s against 216s, outside ±5s",
+            UpgradeAttempt.describe(stream, null, "origin.tinymong.dev"),
+        )
+        val rows = attempt.rows().toMap()
+        assertEquals("There She Goes", rows[UpgradeAttempt.Field.Track])
+        assertEquals("WrongLength", rows[UpgradeAttempt.Field.Outcome])
+        assertTrue(rows.getValue(UpgradeAttempt.Field.Reason).contains("302s against 216s"))
+        val fields = rows.getValue(UpgradeAttempt.Field.Stream)
+        assertTrue(fields.contains("format=flac") && fields.contains("quality=24-bit/48kHz") && fields.contains("lossless=true"))
+        assertTrue(fields.contains("depth=24") && fields.contains("rate=48000") && fields.contains("kbps=-") && fields.contains("duration=-s"))
+        UpgradeAttempts.record(attempt)
+        assertEquals(attempt, UpgradeAttempts.last.value)
+        UpgradeAttempts.clear()
+    }
 }

@@ -94,6 +94,16 @@ internal object AddonMatcher {
         return BASE + artist + duration + albumScore(target.album, candidate.album) +
                 contextScore(wanted, got)
     }
+    /**
+     * Rows by length against the target's: those that state a length within [seconds], those that
+     * state none (length cannot tell them apart; they stay, behind), and those whose stated length disagrees.
+     */
+    fun splitByLength(rows: List<AddonTrack>, target: Target, seconds: Int): Triple<List<AddonTrack>, List<AddonTrack>, List<AddonTrack>> {
+        val (known, unknown) = rows.partition { it.durationSec != null }
+        val (same, other) = known.partition { withinSeconds(it, target, seconds) }
+        return Triple(same, unknown, other)
+    }
+
     fun withinSeconds(candidate: AddonTrack, target: Target, seconds: Int): Boolean {
         val wanted = target.durationSec ?: return false
         val got = candidate.durationSec ?: return false

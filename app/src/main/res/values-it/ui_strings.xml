@@ -658,6 +658,11 @@
     <string name="addons_server_handles">La ricerca e la risoluzione lossless sono gestite dal tuo server.</string>
     <string name="upgrade_failed">Aggiornamento non riuscito: %s</string>
     <string name="upgrade_no_addon">Nessun add-on lossless configurato</string>
+    <string name="pipeline_upgrade_title">Ultimo tentativo di aggiornamento</string>
+    <string name="pipeline_upgrade_track">Brano</string>
+    <string name="pipeline_upgrade_outcome">Esito</string>
+    <string name="pipeline_upgrade_reason">Motivo</string>
+    <string name="pipeline_upgrade_stream">Flusso</string>
     <string name="prefetch_title">Precarica le mie playlist</string>
     <string name="prefetch_subtitle">Prepara in qualità lossless, sul server, i brani delle playlist e degli album che apri. Vengono inviati solo titoli e artisti.</string>
     <string name="prefetch_status">Precaricamento: %1$d in coda · %2$d attivi · %3$d completati · %4$d falliti</string>

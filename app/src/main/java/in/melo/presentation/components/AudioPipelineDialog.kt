@@ -90,6 +90,28 @@ import `in`.melo.ui.theme.MeloTextSize
 
 private const val STAGES = 5
 
+/** The last try at a better copy of a track, in words: which guard decided, and the stream's own fields. Nothing before one ran. */
+@Composable
+private fun UpgradeAttemptSection(label: Color, secondary: Color) {
+    val attempt by `in`.melo.playback.UpgradeAttempts.last.collectAsStateWithLifecycle()
+    val a = attempt ?: return
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Text(stringResource(R.string.pipeline_upgrade_title), color = label, style = MaterialTheme.typography.labelLarge)
+        a.rows().forEach { (field, value) ->
+            Text(
+                "${stringResource(when (field) {
+                    `in`.melo.playback.UpgradeAttempt.Field.Track -> R.string.pipeline_upgrade_track
+                    `in`.melo.playback.UpgradeAttempt.Field.Outcome -> R.string.pipeline_upgrade_outcome
+                    `in`.melo.playback.UpgradeAttempt.Field.Reason -> R.string.pipeline_upgrade_reason
+                    `in`.melo.playback.UpgradeAttempt.Field.Stream -> R.string.pipeline_upgrade_stream
+                })}: $value",
+                color = secondary,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp),
+            )
+        }
+    }
+}
+
 /**
  * The playing track, stage by stage: the stream that was read, the decoder, any
  * change of rate, the processing Melo applies, and the device it leaves through.
@@ -184,6 +206,7 @@ fun AudioPipelineDialog(onDismiss: () -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
+                UpgradeAttemptSection(colors.label, colors.secondaryLabel)
                 Box(Modifier.fillMaxWidth()) {
                     // The flow redraws every frame while playing; on its own layer, a frame
                     // re-records only these lines, not the rows and the frosted card.

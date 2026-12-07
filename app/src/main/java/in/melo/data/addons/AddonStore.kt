@@ -63,8 +63,7 @@ class AddonStore private constructor(context: Context) {
 
     /** Whether an add-on with this address is already in the list. */
     fun hasUrl(url: String): Boolean {
-        val wanted = AddonClient.normalizeBase(url)
-        return addons.value.any { AddonClient.normalizeBase(it.url).equals(wanted, ignoreCase = true) }
+        return addons.value.any { AddonUrls.same(it.url, url) }
     }
 
     /**
@@ -151,10 +150,17 @@ class AddonStore private constructor(context: Context) {
         preferences.edit { putString(KEY, AddonClient.JSON.encodeToString(SERIALIZER, _addons.value)) }
     }
 
-    private fun load(): List<AddonConfig> =
-        preferences.getString(KEY, null)
+    /** What was stored, with copies of one add-on collapsed (and written back when there were any). */
+    private fun load(): List<AddonConfig> {
+        val stored = preferences.getString(KEY, null)
             ?.let { runCatching { AddonClient.JSON.decodeFromString(SERIALIZER, it) }.getOrNull() }
             .orEmpty()
+        val drop = AddonPresets.duplicates(stored.map { AddonPresets.Installed(it.id, it.url, it.name, it.enabled) })
+        if (drop.isEmpty()) return stored
+        return stored.filterNot { it.id in drop }.also { kept ->
+            preferences.edit { putString(KEY, AddonClient.JSON.encodeToString(SERIALIZER, kept)) }
+        }
+    }
 
     companion object {
         private const val KEY = "addons"

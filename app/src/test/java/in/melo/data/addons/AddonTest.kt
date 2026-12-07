@@ -133,3 +133,44 @@ class AddonTest {
         assertEquals("https://h.example/***", AddonClient.redact("https://h.example/a/secret/all/manifest.json"))
     }
 }
+
+class OriginStreamShapeTest {
+    private val reply = """{"url":"https://origin.tinymong.dev/audio/qobuz:216550501","format":"flac","quality":"24-bit/48kHz","sampleRate":48000,"bitDepth":24,"headers":{},"provider":"cache"}"""
+
+    @Test fun theOriginsStreamReplyIsALosslessFileWith24Bits48kHzAndNoLength() {
+        val stream = AddonClient.JSON.decodeFromString<AddonStream>(reply)
+        val resolved = ResolvedStream("o", "Origin", "qobuz:216550501", stream, durationSec = null)
+        val f = resolved.format
+        assertEquals(true, f.isLossless)
+        assertEquals(24, f.bitDepth)
+        assertEquals(48_000, f.sampleRateHz)
+        assertEquals(null, f.kbps)
+        assertEquals(null, resolved.durationSec)
+        assertEquals(StreamTransport.File, stream.transport)
+        assertFalse(stream.isEncrypted)
+    }
+
+    @Test fun thatFormatIsWorthSwappingForOverYoutubeOpus128() {
+        val f = StreamFormat.of(AddonClient.JSON.decodeFromString<AddonStream>(reply))
+        assertTrue(`in`.melo.playback.LosslessUpgrade.worthSwapping(f, playingKbps = 128))
+        assertTrue(`in`.melo.playback.LosslessUpgrade.worthSwapping(f, playingKbps = null))
+    }
+
+    @Test fun aRowThatStatesNoLengthIsKeptBehindTheOnesThatAgreeAndAStatedMismatchIsDropped() {
+        val target = AddonMatcher.Target("Song", "Artist", durationSec = 216)
+        val ok = AddonTrack(id = "ok", title = "Song", artist = "Artist", duration = 217.0)
+        val none = AddonTrack(id = "none", title = "Song", artist = "Artist")
+        val off = AddonTrack(id = "off", title = "Song", artist = "Artist", duration = 302.0)
+        val (same, unknown, other) = AddonMatcher.splitByLength(listOf(off, none, ok), target, 5)
+        assertEquals(listOf("ok"), same.map { it.id })
+        assertEquals(listOf("none"), unknown.map { it.id })
+        assertEquals(listOf("off"), other.map { it.id })
+    }
+
+    @Test fun aLengthSentInMillisecondsIsReadAsSeconds() {
+        assertEquals(216, AddonTrack(duration = 216_000.0).durationSec)
+        assertEquals(216, AddonTrack(durationMs = 216_000.0).durationSec)
+        assertEquals(216, AddonTrack(duration = 216.0).durationSec)
+        assertEquals(null, AddonTrack().durationSec)
+    }
+}

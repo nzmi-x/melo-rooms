@@ -103,6 +103,8 @@ data class AddonTrack(
     @SerialName("album") val album: String = "",
     /** Seconds; a double so `240.0` parses. */
     @SerialName("duration") val duration: Double? = null,
+    /** Some publishers send milliseconds under another name. */
+    @SerialName("durationMs") val durationMs: Double? = null,
     @SerialName("artworkURL") val artworkURL: String? = null,
     @SerialName("albumArtworkURL") val albumArtworkURL: String? = null,
     @SerialName("format") val format: String = "",
@@ -113,7 +115,13 @@ data class AddonTrack(
     /** A URL for the row itself, tried when `/stream` has nothing. */
     @SerialName("streamURL") val streamURL: String? = null,
 ) {
-    val durationSec: Int? get() = duration?.takeIf { it > 0 }?.toInt()
+    /**
+     * The length in seconds, or null when the row states none. A `duration` too large to be seconds
+     * (over 20 000: five and a half hours) can only be milliseconds.
+     */
+    val durationSec: Int?
+        get() = durationMs?.takeIf { it > 0 }?.let { (it / 1000).toInt() }
+            ?: duration?.takeIf { it > 0 }?.let { if (it > MAX_PLAUSIBLE_SECONDS) (it / 1000).toInt() else it.toInt() }
     val artwork: String? get() = artworkURL?.ifBlank { null } ?: albumArtworkURL?.ifBlank { null }
 
     /** A catalogue may publish the immersive mix as a track of its own, told apart only here. */
@@ -124,6 +132,8 @@ data class AddonTrack(
     val isHiRes: Boolean get() = HI_RES_HINT.containsMatchIn("$audioQuality $format")
     val isLossless: Boolean get() = isHiRes || LOSSLESS_HINT.containsMatchIn("$audioQuality $format")
 }
+
+private const val MAX_PLAUSIBLE_SECONDS = 20_000.0
 
 /** What is on the end of a `/stream/{id}` call. Every routing field is optional. */
 @Serializable

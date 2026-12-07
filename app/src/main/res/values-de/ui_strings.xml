@@ -655,6 +655,11 @@
     <string name="addons_server_handles">Suche und verlustfreie Auflösung übernimmt dein Server.</string>
     <string name="upgrade_failed">Upgrade fehlgeschlagen: %s</string>
     <string name="upgrade_no_addon">Kein verlustfreies Add-on eingerichtet</string>
+    <string name="pipeline_upgrade_title">Letzter Upgrade-Versuch</string>
+    <string name="pipeline_upgrade_track">Titel</string>
+    <string name="pipeline_upgrade_outcome">Ergebnis</string>
+    <string name="pipeline_upgrade_reason">Grund</string>
+    <string name="pipeline_upgrade_stream">Stream</string>
     <string name="prefetch_title">Meine Playlists vorladen</string>
     <string name="prefetch_subtitle">Macht die Titel geöffneter Playlists und Alben auf dem Server verlustfrei, bevor du einen antippst. Gesendet werden nur Titel und Künstler.</string>
     <string name="prefetch_status">Vorladen: %1$d wartend · %2$d aktiv · %3$d fertig · %4$d fehlgeschlagen</string>
