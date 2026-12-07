@@ -155,6 +155,7 @@ class AddonClient(
     private suspend fun body(url: String): String = withContext(Dispatchers.IO) {
         var attempt = 0
         while (true) {
+            AddonTraffic.record(url)
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
             val request = Request.Builder().url(url)
                 .header("Accept", "application/json")

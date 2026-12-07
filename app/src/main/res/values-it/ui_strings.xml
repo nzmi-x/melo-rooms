@@ -659,6 +659,8 @@
     <string name="upgrade_failed">Aggiornamento non riuscito: %s</string>
     <string name="upgrade_no_addon">Nessun add-on lossless configurato</string>
     <string name="pipeline_upgrade_title">Ultimo tentativo di aggiornamento</string>
+    <string name="pipeline_calls_title">Chiamate agli add-on (tocca per azzerare)</string>
+    <string name="pipeline_calls_line">%1$d in totale · ricerca %2$d · stream %3$d · manifesto %4$d · corrispondenza %5$d · preriscaldamento %6$d</string>
     <string name="pipeline_upgrade_track">Brano</string>
     <string name="pipeline_upgrade_outcome">Esito</string>
     <string name="pipeline_upgrade_reason">Motivo</string>

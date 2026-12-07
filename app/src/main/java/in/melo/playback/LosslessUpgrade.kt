@@ -118,6 +118,21 @@ internal object LosslessUpgrade {
 
     // ── State shared with the player below ───────────────────────────────────
 
+    /**
+     * Whether the upgrader may start a search for [id] now. Nothing is asked for a track that is not the one
+     * playing, while nothing plays, while a list scrolls, or twice for one play of a track.
+     */
+    internal fun shouldLook(
+        byHand: Boolean, enabled: Boolean, isPlaying: Boolean, losslessRung: Boolean, scrolling: Boolean,
+        id: String?, playingId: String?, asked: Set<String>, refused: Set<String>, inFlightFor: String?,
+    ): Boolean {
+        if (id == null || id != playingId) return false
+        if (id in refused) return false
+        if (inFlightFor == id) return false
+        if (byHand) return true
+        return enabled && isPlaying && losslessRung && !scrolling && id !in asked
+    }
+
     internal fun setSearching(mediaId: String?) { mutableSearching.value = mediaId }
     internal fun setOfferable(mediaId: String?) { mutableOfferable.value = mediaId }
     internal fun switchTo(mediaId: String, stream: ResolvedStream) { switched[mediaId] = stream }
@@ -155,6 +170,8 @@ internal class LosslessUpgrader(
 
     fun start() {
         player.addListener(this)
+        // A look held back by a scroll goes ahead when it stops.
+        `in`.melo.data.ScrollGate.shared.onIdle { scope.launch { consider() } }
         collector = scope.launch { LosslessUpgrade.requests.collect(::askedByHand) }
         scope.launch { settings.settings.collect { updateOffer(); consider() } }
         scope.launch { NetworkMonitor.online.collect { updateOffer(); if (it) consider() } }
@@ -231,6 +248,8 @@ internal class LosslessUpgrader(
         // Only the Lossless rung asks add-ons on its own; the lower rungs are chosen to save data.
         if (!byHand && `in`.melo.data.AudioQuality.current(context, settings.settings.value) !=
             `in`.melo.data.AudioQuality.LOSSLESS) return
+        // A scroll is not the moment to search; the look is made when it stops.
+        if (!byHand && `in`.melo.data.ScrollGate.shared.scrolling) return
         val item = currentIsYouTubeCopy() ?: return
         val id = item.mediaId
         // With nothing to ask, say so (once a session) instead of silently finding no copy.

@@ -658,6 +658,8 @@
     <string name="upgrade_failed">Upgrade failed: %s</string>
     <string name="upgrade_no_addon">No lossless add-on configured</string>
     <string name="pipeline_upgrade_title">Last upgrade attempt</string>
+    <string name="pipeline_calls_title">Add-on calls (tap to reset)</string>
+    <string name="pipeline_calls_line">%1$d total · search %2$d · stream %3$d · manifest %4$d · match %5$d · warm %6$d</string>
     <string name="pipeline_upgrade_track">Track</string>
     <string name="pipeline_upgrade_outcome">Outcome</string>
     <string name="pipeline_upgrade_reason">Reason</string>

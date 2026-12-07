@@ -29,7 +29,9 @@ object WarmHost {
     private var prefs: RoomPrefs? = null
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
-    private val warmer = Warmer(scope, api, { _enabled.value }, { NetworkMonitor.online.value })
+    private val warmer = Warmer(scope, api, { _enabled.value }, { NetworkMonitor.online.value }, idle = { !`in`.melo.data.ScrollGate.shared.scrolling })
+    @Volatile private var playing = false
+    init { `in`.melo.data.ScrollGate.shared.onIdle { warmer.flush(playing) } }
 
     @Synchronized fun init(context: Context) {
         if (prefs != null) return
@@ -44,11 +46,12 @@ object WarmHost {
     fun opened(tracks: List<Music>) = warmer.opened(tracks.mapNotNull(::warmTrack))
     fun sweep(saved: List<Music>) = warmer.sweep(saved.mapNotNull(::warmTrack))
     /** [current] became the playing song; [queue] is the player's queue. */
-    fun lookAhead(current: Music?, queue: List<Music>) {
+    fun lookAhead(current: Music?, queue: List<Music>, isPlaying: Boolean = true) {
+        playing = isPlaying
         current ?: return
         val at = queue.indexOfFirst { it.id == current.id }
         if (at < 0) return
-        warmer.lookAhead(current.id, queue.drop(at + 1).mapNotNull(::warmTrack))
+        warmer.lookAhead(current.id, queue.drop(at + 1).mapNotNull(::warmTrack), isPlaying)
     }
 
     fun warmTrack(m: Music): WarmTrack? =

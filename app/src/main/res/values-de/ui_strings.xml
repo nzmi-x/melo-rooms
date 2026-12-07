@@ -656,6 +656,8 @@
     <string name="upgrade_failed">Upgrade fehlgeschlagen: %s</string>
     <string name="upgrade_no_addon">Kein verlustfreies Add-on eingerichtet</string>
     <string name="pipeline_upgrade_title">Letzter Upgrade-Versuch</string>
+    <string name="pipeline_calls_title">Add-on-Aufrufe (zum Zurücksetzen tippen)</string>
+    <string name="pipeline_calls_line">%1$d gesamt · Suche %2$d · Stream %3$d · Manifest %4$d · Abgleich %5$d · Vorwärmen %6$d</string>
     <string name="pipeline_upgrade_track">Titel</string>
     <string name="pipeline_upgrade_outcome">Ergebnis</string>
     <string name="pipeline_upgrade_reason">Grund</string>

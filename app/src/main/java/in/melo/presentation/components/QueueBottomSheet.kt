@@ -222,6 +222,8 @@ fun QueueBottomSheet(
     readOnly: Boolean = false,
     /** The host's "skip" in a room; null hides it. */
     onSkip: (() -> Unit)? = null,
+    /** The host's "remove" of an upcoming song of a joined room's queue, by its index there; null hides it. */
+    onRoomRemove: ((Int) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     var showTimerOptions by rememberSaveable { mutableStateOf(false) }
@@ -818,6 +820,7 @@ fun QueueBottomSheet(
                                 val itemStableKey = activeKeyAt(index)
                                 val song = activeSongSource[queueIndex]
                                 val canReorder = !readOnly && index > currentSongDisplayIndex
+                                val canRoomRemove = readOnly && onRoomRemove != null && index > currentSongDisplayIndex
                                 ReorderableItem(
                                     state = reorderableState,
                                     key = itemStableKey,
@@ -874,13 +877,13 @@ fun QueueBottomSheet(
                                         isCurrentSong = index == currentSongDisplayIndex,
                                         isPlaying = isPlaying && isVisible,
                                         isDragging = isDragging,
-                                        onRemoveClick = { onRemoveSong(song.id) },
+                                        onRemoveClick = { if (readOnly) onRoomRemove?.invoke(queueIndex) else onRemoveSong(song.id) },
                                         isReorderModeEnabled = false,
                                         isDragHandleVisible = canReorder,
                                         isRemoveButtonVisible = false,
-                                        enableSwipeToDismiss = canReorder,
+                                        enableSwipeToDismiss = canReorder || canRoomRemove,
                                         swipeStateIdentity = itemStableKey,
-                                        onDismissSong = { onRemoveSong(song.id) },
+                                        onDismissSong = { if (readOnly) onRoomRemove?.invoke(queueIndex) else onRemoveSong(song.id) },
                                         isFromPlaylist = true,
                                         onMoreOptionsClick = { onSongInfoClick(song) },
                                         dragHandle = {

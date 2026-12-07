@@ -21,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class AddonHttpTransport : FriendsTransport {
     override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpReply =
         withContext(Dispatchers.IO) {
+            AddonTraffic.record(url)
             val request = Request.Builder().url(url)
                 .header("Accept", "application/json")
                 .header("User-Agent", "Melo/${BuildConfig.VERSION_NAME}")

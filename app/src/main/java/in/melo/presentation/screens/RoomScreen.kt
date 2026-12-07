@@ -183,20 +183,7 @@ fun ColumnScope.RoomsContent(ensureName: (proceed: () -> Unit) -> Unit) {
         }
     }
 
-    if (ui.queue.isNotEmpty()) {
-        SettingsSection(title = stringResource(R.string.rooms_queue)) {
-            ui.queue.forEachIndexed { i, queued ->
-                SettingsItem(
-                    title = queued.title ?: queued.key,
-                    subtitle = queued.artist.orEmpty(),
-                    leadingIcon = { Icon(if (i == ui.index) MeloIcons.MusicNote else MeloIcons.Check, null,
-                        tint = if (i == ui.index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
-                    onClick = {},
-                )
-            }
-        }
-    }
-
+    // The room's queue lives in the app's own Next up sheet (skip and remove are there for the host).
     val selectedChannel by RoomSessionHost.selectedChannel.collectAsStateWithLifecycle()
     BotCard(ui.bot, ui.isHost, ui.botRefreshing, selectedChannel, ui.roomCode)
 

@@ -153,6 +153,7 @@ class MediaControllerRoomPlayer(context: Context) : RoomMediaPlayer, AutoCloseab
         artist = item.mediaMetadata.artist?.toString().orEmpty(),
         album = item.mediaMetadata.extras?.getString("album").orEmpty(),
         durationMs = item.mediaMetadata.extras?.getInt("duration")?.toLong() ?: item.mediaMetadata.durationMs ?: 0L,
+        cover = item.mediaMetadata.artworkUri?.toString() ?: item.mediaMetadata.extras?.getString("artwork"),
     )
 
     override fun close() {

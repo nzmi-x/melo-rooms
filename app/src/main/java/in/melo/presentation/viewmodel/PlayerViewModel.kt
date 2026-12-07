@@ -334,8 +334,9 @@ class PlayerViewModel(val model: MeloModel, private val scope: CoroutineScope) {
         }
         scope.launch {
             // A song becoming current warms the twenty after it; nothing waits on it.
-            model.player.state.map { it.track }.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { track ->
-                runCatching { `in`.melo.data.warm.WarmHost.lookAhead(track, model.player.state.value.queue) }
+            // Held back while nothing plays or a list scrolls, and sent when that ends (once per song at most).
+            model.player.state.map { it.track to it.playing }.distinctUntilChanged { a, b -> a.first?.id == b.first?.id && a.second == b.second }.collect { (track, playing) ->
+                runCatching { `in`.melo.data.warm.WarmHost.lookAhead(track, model.player.state.value.queue, playing) }
             }
         }
         scope.launch {

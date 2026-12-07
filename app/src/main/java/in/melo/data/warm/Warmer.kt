@@ -82,7 +82,10 @@ class Warmer(
     private val api: WarmApi,
     private val enabled: () -> Boolean,
     private val online: () -> Boolean,
+    /** False while a list is being scrolled: the look-ahead waits (see [flush]). */
+    private val idle: () -> Boolean = { true },
 ) {
+    private var pending: Pair<String, List<WarmTrack>>? = null
     private val seen = HashSet<String>()
     private var lastCurrent: String? = null
     private var swept = false
@@ -93,12 +96,20 @@ class Warmer(
     /** A playlist or album opened: its first [OPEN_LIMIT] songs. */
     fun opened(tracks: List<WarmTrack>) = submit(tracks.take(OPEN_LIMIT))
 
-    /** [currentId] became the current song: the [LOOK_AHEAD] after it, once per change of song. */
-    fun lookAhead(currentId: String, upcoming: List<WarmTrack>) {
-        if (currentId == lastCurrent) return
+    /**
+     * [currentId] became the current song: the [LOOK_AHEAD] after it, once per change of song.
+     * Nothing is sent while nothing [playing] or while a list is scrolling; the latest change is kept for [flush].
+     */
+    fun lookAhead(currentId: String, upcoming: List<WarmTrack>, playing: Boolean = true) {
+        if (currentId == lastCurrent) { pending = null; return }
+        if (!playing || !idle()) { pending = currentId to upcoming; return }
+        pending = null
         lastCurrent = currentId
         submit(upcoming.take(LOOK_AHEAD))
     }
+
+    /** Sends the look-ahead that was held back, if it is still allowed to go. */
+    fun flush(playing: Boolean = true) { pending?.let { (id, upcoming) -> lookAhead(id, upcoming, playing) } }
 
     /** After a library sync: the first [SWEEP_LIMIT] saved songs, once per launch (and only once it was allowed to run). */
     fun sweep(saved: List<WarmTrack>) {

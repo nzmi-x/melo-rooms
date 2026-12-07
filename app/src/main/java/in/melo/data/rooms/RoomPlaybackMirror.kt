@@ -26,6 +26,8 @@ data class LocalTrack(
     val album: String = "",
     val durationMs: Long = 0,
     val isrc: String? = null,
+    /** The artwork address the item carries; only a web address is sent on (a device file means nothing to the others). */
+    val cover: String? = null,
 ) {
     /**
      * The room key when the item already has one: an add-on row's own track id (what the origin
@@ -43,6 +45,7 @@ data class LocalTrack(
     fun ref(key: String) = TrackRef(
         key = key, durationMs = durationMs, isrc = isrc,
         title = title.ifBlank { null }, artist = artist.ifBlank { null }, album = album.ifBlank { null },
+        cover = cover?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
     )
 }
 

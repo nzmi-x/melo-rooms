@@ -37,15 +37,15 @@ class AddonRoomTrackResolver(context: Context) : RoomTrackResolver {
             album = track.album?.ifBlank { null },
         )
         val found = AddonResolver.directStream(track.key, target) ?: return null
-        return resolved(track, found.addonId, found.trackId)
+        return resolved(track, found.addonId, found.trackId, found.coverUrl)
     }
 
-    private fun resolved(track: TrackRef, addonId: String, addonTrackId: String) = ResolvedTrack(
+    private fun resolved(track: TrackRef, addonId: String, addonTrackId: String, rowCover: String? = null) = ResolvedTrack(
         mediaId = AddonUris.trackId(addonId, addonTrackId),
         title = track.title ?: track.key,
         artist = track.artist.orEmpty(),
         album = track.album.orEmpty(),
-        coverUrl = track.cover,
+        coverUrl = track.cover ?: rowCover,
         durationMs = track.durationMs ?: 0L,
     )
 }

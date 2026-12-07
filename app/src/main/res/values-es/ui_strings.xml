@@ -659,6 +659,8 @@
     <string name="upgrade_failed">Falló la mejora: %s</string>
     <string name="upgrade_no_addon">No hay ningún complemento sin pérdida configurado</string>
     <string name="pipeline_upgrade_title">Último intento de mejora</string>
+    <string name="pipeline_calls_title">Llamadas a add-ons (toca para reiniciar)</string>
+    <string name="pipeline_calls_line">%1$d en total · búsqueda %2$d · stream %3$d · manifiesto %4$d · coincidencia %5$d · precalentado %6$d</string>
     <string name="pipeline_upgrade_track">Pista</string>
     <string name="pipeline_upgrade_outcome">Resultado</string>
     <string name="pipeline_upgrade_reason">Motivo</string>

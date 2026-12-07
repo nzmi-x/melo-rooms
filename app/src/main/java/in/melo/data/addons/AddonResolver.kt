@@ -34,6 +34,8 @@ data class ResolvedStream(
     val stream: AddonStream,
     /** The runtime of the row the URL came from; the URL itself does not say. */
     val durationSec: Int?,
+    /** The row's own artwork address, when it had one. */
+    val coverUrl: String? = null,
 ) {
     val format: StreamFormat get() = StreamFormat.of(stream)
 }
@@ -322,7 +324,7 @@ object AddonResolver {
             return null
         }
         if (fileOnly && stream.transport != StreamTransport.File) return null
-        val resolved = ResolvedStream(config.id, config.name, row.streamId, stream, row.durationSec)
+        val resolved = ResolvedStream(config.id, config.name, row.streamId, stream, row.durationSec, row.artwork)
         val expected = target?.durationSec ?: row.durationSec
         if (expected != null && stream.transport == StreamTransport.File && cutShort(resolved, expected, slack)) {
             Log.w(TAG, "${config.name} served too little audio for '${row.title}' (a preview or a cut-off file)")

@@ -72,6 +72,10 @@ internal fun CollectionDetailLayout(
     hiddenLeadingItems: Int = 0,
     content: LazyListScope.() -> Unit,
 ) {
+    // Background look-ahead (warming, searching for a better copy) waits while this list is moving.
+    val scrolling = lazyListState.isScrollInProgress
+    androidx.compose.runtime.LaunchedEffect(scrolling) { `in`.melo.data.ScrollGate.shared.setScrolling(scrolling) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { `in`.melo.data.ScrollGate.shared.setScrolling(false) } }
     val isDarkTheme = LocalMeloDarkTheme.current
     val settings by ui.settings.collectAsStateWithLifecycle()
     val palette = rememberPagePalette(item.imageUrl.takeIf { settings.detailPageTint }, isDarkTheme)

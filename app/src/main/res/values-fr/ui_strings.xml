@@ -659,6 +659,8 @@
     <string name="upgrade_failed">Échec de la mise à niveau : %s</string>
     <string name="upgrade_no_addon">Aucun add-on sans perte n\'est configuré</string>
     <string name="pipeline_upgrade_title">Dernière tentative de mise à niveau</string>
+    <string name="pipeline_calls_title">Appels aux add-ons (toucher pour remettre à zéro)</string>
+    <string name="pipeline_calls_line">%1$d au total · recherche %2$d · flux %3$d · manifeste %4$d · correspondance %5$d · préchauffage %6$d</string>
     <string name="pipeline_upgrade_track">Titre</string>
     <string name="pipeline_upgrade_outcome">Résultat</string>
     <string name="pipeline_upgrade_reason">Raison</string>

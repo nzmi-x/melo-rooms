@@ -147,6 +147,7 @@ internal fun UnifiedPlayerQueueLayer(
                     currentMediaItemIndex = content.currentIndex,
                     readOnly = content.readOnly,
                     onSkip = if (content.canSkip) ({ `in`.melo.data.rooms.RoomSessionHost.send(`in`.melo.data.rooms.Skip) }) else null,
+                    onRoomRemove = if (content.canRemove) ({ i -> `in`.melo.data.rooms.RoomSessionHost.send(`in`.melo.data.rooms.QueueRemove(i)) }) else null,
                     isVisible = showQueueSheet,
                     isPlaying = infrequentPlayerState.isPlaying,
                     onDismiss = onDismissQueue,

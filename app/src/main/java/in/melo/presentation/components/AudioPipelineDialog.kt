@@ -25,6 +25,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -109,6 +110,20 @@ private fun UpgradeAttemptSection(label: Color, secondary: Color) {
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp),
             )
         }
+    }
+}
+
+/** How many requests the app has made to add-ons and the origin, by kind (a debug counter; reset on tap). */
+@Composable
+private fun AddonCallsSection(label: Color, secondary: Color) {
+    val calls by `in`.melo.data.addons.AddonTraffic.calls.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { `in`.melo.data.addons.AddonTraffic.reset() }) {
+        Text(stringResource(R.string.pipeline_calls_title), color = label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.pipeline_calls_line, calls.total, calls.search, calls.stream, calls.manifest, calls.match, calls.warm),
+            color = secondary,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = MeloTextSize.Badge, lineHeight = 14.sp),
+        )
     }
 }
 
@@ -207,6 +222,7 @@ fun AudioPipelineDialog(onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 )
                 UpgradeAttemptSection(colors.label, colors.secondaryLabel)
+                AddonCallsSection(colors.label, colors.secondaryLabel)
                 Box(Modifier.fillMaxWidth()) {
                     // The flow redraws every frame while playing; on its own layer, a frame
                     // re-records only these lines, not the rows and the frosted card.

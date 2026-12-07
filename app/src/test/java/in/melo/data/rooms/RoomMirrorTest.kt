@@ -104,6 +104,20 @@ class RoomMirrorTest {
         assertTrue(host.client.state.value.playing)
     }
 
+    @Test fun theArtworkOfAWebItemTravelsWithTheQueueAdd() = runTest {
+        val server = server(); val host = peer(server, "host"); runCurrent()
+        host.player.userPlays(ytm1.copy(cover = "https://img.example/a.jpg")); settle()
+        assertEquals("https://img.example/a.jpg", (host.sent[0] as QueueAdd).tracks.single().cover)
+        assertEquals("https://img.example/a.jpg", host.client.state.value.queue.single().cover)
+    }
+
+    @Test fun aDeviceFileArtworkIsNotSentAndNoCoverMeansNone() {
+        assertEquals(null, ytm1.copy(cover = "content://media/external/albumart/7").ref("k:1").cover)
+        assertEquals(null, ytm1.copy(cover = "file:///sdcard/a.jpg").ref("k:1").cover)
+        assertEquals(null, ytm1.ref("k:1").cover)
+        assertEquals("http://img.example/a.jpg", ytm1.copy(cover = " http://img.example/a.jpg ").ref("k:1").cover)
+    }
+
     @Test fun joiningWhileASongPlaysSendsAddAndPlayOnce() = runTest {
         val server = server()
         // The player reports the song that was already playing as soon as it is listened to, before the room's state arrives.
