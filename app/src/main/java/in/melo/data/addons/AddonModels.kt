@@ -97,10 +97,9 @@ data class AddonSearchResponse(@SerialName("tracks") val tracks: List<AddonTrack
 
 @Serializable
 data class AddonTrack(
-    /** The origin names its rows `key`; other add-ons say `id`. */
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    @kotlinx.serialization.json.JsonNames("key")
     @SerialName("id") val id: String = "",
+    /** The origin's composite row key (`mono:330669909`); its `id` may be only the bare fragment. */
+    @SerialName("key") val key: String = "",
     @SerialName("title") val title: String = "",
     @SerialName("artist") val artist: String = "",
     @SerialName("album") val album: String = "",
@@ -136,6 +135,9 @@ data class AddonTrack(
     val isDolbyAtmos: Boolean
         get() = atmos == true ||
             ATMOS_HINT.containsMatchIn("$audioQuality ${audioMode.orEmpty()} ${audioModes.joinToString(" ")} $format")
+
+    /** What `/stream/<…>` is asked for: the composite key when the row has one, else the id verbatim. */
+    val streamId: String get() = key.ifBlank { id }
 
     val sampleRateHz: Int?
         get() = sampleRate?.takeIf { it > 0 }?.let { if (it < 1000) (it * 1000).toInt() else it.toInt() }

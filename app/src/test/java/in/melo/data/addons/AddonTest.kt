@@ -114,7 +114,7 @@ class AddonTest {
             AddonTrack(id = "remix", title = "Blinding Lights (Chromatics Remix)", artist = "The Weeknd", duration = 389.0),
             AddonTrack(id = "real", title = "Blinding Lights", artist = "The Weeknd", duration = 201.0),
         )
-        assertEquals("real", AddonMatcher.ranked(rows, target).first().id)
+        assertEquals("real", AddonMatcher.ranked(rows, target).first().streamId)
         assertTrue(AddonMatcher.queries(target).isNotEmpty())
     }
 
@@ -182,13 +182,14 @@ class OriginRowQualityTest {
 
     @Test fun theRowIsReadByItsKeyAndCover() {
         val r = decode()
-        assertEquals("qobuz:216550501", r.id)
+        assertEquals("qobuz:216550501", r.streamId)
         assertEquals("https://c.example/1.jpg", r.artwork)
         assertEquals(216, r.durationSec)
     }
 
     @Test fun anIdAndAKeyTogetherDoNotBreakTheRow() {
-        assertEquals("a", decode("""{"id":"a","key":"a","title":"T"}""").id)
+        val r = decode("""{"id":"330669909","key":"mono:330669909","title":"T"}""")
+        assertEquals("330669909", r.id); assertEquals("mono:330669909", r.key)
     }
 
     @Test fun measuredDepthAndRateMakeItLosslessAndHiResWithNoText() {
@@ -223,12 +224,12 @@ class OriginRowQualityTest {
         val origin = decode()
         val plain = AddonTrack(id = "p", title = "Song", artist = "Artist", album = "Album", duration = 216.0)
         val ranked = AddonMatcher.ranked(listOf(plain, origin), target)
-        assertTrue("ranked out: $ranked", ranked.any { it.id == "qobuz:216550501" })
+        assertTrue("ranked out: $ranked", ranked.any { it.streamId == "qobuz:216550501" })
         val kept = ranked.filter { AddonMatcher.sharesArtist(target.artist, it.artist) }
         val (same, unknown, other) = AddonMatcher.splitByLength(kept, target, 5)
-        assertTrue(same.any { it.id == "qobuz:216550501" })
+        assertTrue(same.any { it.streamId == "qobuz:216550501" })
         assertTrue(other.isEmpty())
-        assertEquals("qobuz:216550501", AddonResolver.preferred(same + unknown, target, 3).first().id)
+        assertEquals("qobuz:216550501", AddonResolver.preferred(same + unknown, target, 3).first().streamId)
     }
 
     @Test fun aStreamAnswerWithOnlyMeasuredFieldsIsLossless() {
@@ -236,5 +237,62 @@ class OriginRowQualityTest {
         assertEquals(true, StreamFormat.of(s).isLossless)
         val lossy = AddonClient.JSON.decodeFromString<AddonStream>("""{"url":"https://o.example/a","codec":"aac","bitDepth":16,"sampleRate":44100}""")
         assertEquals(false, StreamFormat.of(lossy).isLossless)
+    }
+}
+
+/** What `/stream/<…>` is asked for, against a real local HTTP server. */
+class StreamIdRequestTest {
+    private val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private lateinit var server: com.sun.net.httpserver.HttpServer
+
+    @org.junit.Before fun start() {
+        server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.rawPath
+            paths += path
+            val (code, body) = when {
+                path == "/stream/mono:330669909" -> 200 to """{"url":"https://o.example/a.flac","format":"flac","bitDepth":24,"sampleRate":44100}"""
+                path == "/stream/330669909" -> 404 to """{"error":"ambiguous id"}"""
+                path == "/stream/12345" -> 200 to """{"url":"https://o.example/b.flac","format":"flac"}"""
+                else -> 404 to "{}"
+            }
+            val bytes = body.toByteArray()
+            ex.sendResponseHeaders(code, bytes.size.toLong()); ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+    }
+    @org.junit.After fun stop() = server.stop(0)
+
+    private fun client() = AddonClient("http://127.0.0.1:${server.address.port}", http = okhttp3.OkHttpClient())
+    private fun row(json: String) = AddonClient.JSON.decodeFromString<AddonTrack>(json)
+
+    @Test fun aRowWithTheCompositeKeyOpensTheKeyEvenWhenItsIdIsBare() = kotlinx.coroutines.runBlocking {
+        val r = row("""{"id":"330669909","key":"mono:330669909","title":"T"}""")
+        assertEquals("mono:330669909", r.streamId)
+        assertEquals("https://o.example/a.flac", client().stream(r.streamId, AddonClient.TIER_LOSSLESS).getOrThrow().url)
+        assertTrue(paths.any { it == "/stream/mono:330669909" })
+        assertTrue(paths.none { it == "/stream/330669909" })
+    }
+
+    @Test fun aRowWhoseIdAndKeyAreBothCompositeOpensThatKey() = kotlinx.coroutines.runBlocking {
+        val r = row("""{"id":"mono:330669909","key":"mono:330669909"}""")
+        client().stream(r.streamId, AddonClient.TIER_LOSSLESS).getOrThrow()
+        assertEquals(listOf("/stream/mono:330669909"), paths.filter { it.startsWith("/stream/") })
+    }
+
+    @Test fun aBareIdWithNoKeyIsUsedUnchanged() = kotlinx.coroutines.runBlocking {
+        val r = row("""{"id":"12345","title":"T"}""")
+        assertEquals("12345", r.streamId)
+        client().stream(r.streamId, AddonClient.TIER_LOSSLESS).getOrThrow()
+        assertEquals(listOf("/stream/12345"), paths.filter { it.startsWith("/stream/") })
+    }
+
+    @Test fun anAmbiguousIdAnswerIsRecognisedFromTheBodyAndAskedForOnce() = kotlinx.coroutines.runBlocking {
+        val failure = client().stream("330669909", AddonClient.TIER_LOSSLESS).exceptionOrNull()
+        assertTrue(failure is AddonNotFound)
+        assertTrue((failure as AddonNotFound).ambiguous)
+        assertEquals(1, paths.count { it == "/stream/330669909" })
+        assertFalse(AddonNotFound("{}").ambiguous)
+        assertFalse(AddonNotFound(null).ambiguous)
     }
 }

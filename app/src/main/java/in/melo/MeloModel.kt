@@ -2474,7 +2474,7 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun addonMusic(addonId: String, row: `in`.melo.data.addons.AddonTrack) = Music(
-        id = `in`.melo.data.addons.AddonUris.trackId(addonId, row.id),
+        id = `in`.melo.data.addons.AddonUris.trackId(addonId, row.streamId),
         title = row.title,
         subtitle = row.artist,
         kind = MusicKind.Track,

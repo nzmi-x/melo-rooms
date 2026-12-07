@@ -34,7 +34,12 @@ import java.util.concurrent.TimeUnit
  * sent again: the add-on did the work, and a caller giving up early should not
  * make the next one ask twice.
  */
-class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null) {
+class AddonClient(
+    rawBaseUrl: String,
+    private val pickedQuality: String? = null,
+    /** Tests pass a plain client; the app uses [AddonClient.client]. */
+    private val http: OkHttpClient? = null,
+) {
 
     /** The quality pick this client was built with. */
     val picked: String? get() = pickedQuality
@@ -155,13 +160,13 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 .header("Accept", "application/json")
                 .header("User-Agent", USER_AGENT)
                 .build()
-            val wait = client.newCall(request).execute().use { response ->
+            val wait = (http ?: client).newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful ->
                         return@withContext response.body?.string()?.takeIf { it.isNotBlank() }
                             ?: throw AddonException(AddonProblem.EmptyAnswer)
                     response.code == 401 -> throw AddonException(AddonProblem.NeedsAttestation)
-                    response.code == 404 -> throw AddonNotFound()
+                    response.code == 404 -> throw AddonNotFound(response.body?.string())
                     response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
                     response.code != 429 -> throw AddonException(AddonProblem.Refused, "HTTP ${response.code}")
                     attempt >= MAX_RETRIES -> throw AddonUnavailable("rate limited")
@@ -250,7 +255,10 @@ class AddonException(val problem: AddonProblem, detail: String? = null) : Except
 
 class AddonUnavailable(message: String) : Exception(message)
 
-class AddonNotFound : Exception("Not held by this add-on")
+class AddonNotFound(val body: String? = null) : Exception("Not held by this add-on") {
+    /** The add-on said the id names more than one item (`{"error":"ambiguous id"}`). */
+    val ambiguous: Boolean get() = body?.contains("ambiguous id", ignoreCase = true) == true
+}
 
 /**
  * Answers kept for [ttlMs], with a request in flight joined by later callers.

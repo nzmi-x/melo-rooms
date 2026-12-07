@@ -302,10 +302,16 @@ object AddonResolver {
         slack: Int,
         fileOnly: Boolean = false,
     ): ResolvedStream? {
-        val stream = attempt(config) { streamFrom(config, row.id) }
+        var ambiguous = false
+        val stream = attempt(config, onNotFound = { ambiguous = it.ambiguous }) { streamFrom(config, row.streamId) }
             ?.takeIf { it.url.isNotBlank() && it.error.isNullOrBlank() }
             ?: row.streamURL?.takeIf { it.isNotBlank() }?.let { AddonStream(url = it, format = row.format, audioQuality = row.audioQuality) }
-            ?: run { lastDiagnosis = "'${row.title}': /stream for ${row.id} gave no usable address"; return null }
+            ?: run {
+                // An ambiguous id will not get better by asking again: say what the add-on said.
+                lastDiagnosis = if (ambiguous) "'${row.title}': ambiguous id (${row.streamId})"
+                else "'${row.title}': /stream for ${row.streamId} gave no usable address"
+                return null
+            }
         if (stream.isEncrypted) {
             Log.w(TAG, "${config.name} offered a protected stream for '${row.title}'; refused")
             lastDiagnosis = "'${row.title}': the stream is protected; refused"
@@ -316,7 +322,7 @@ object AddonResolver {
             return null
         }
         if (fileOnly && stream.transport != StreamTransport.File) return null
-        val resolved = ResolvedStream(config.id, config.name, row.id, stream, row.durationSec)
+        val resolved = ResolvedStream(config.id, config.name, row.streamId, stream, row.durationSec)
         val expected = target?.durationSec ?: row.durationSec
         if (expected != null && stream.transport == StreamTransport.File && cutShort(resolved, expected, slack)) {
             Log.w(TAG, "${config.name} served too little audio for '${row.title}' (a preview or a cut-off file)")
@@ -346,7 +352,7 @@ object AddonResolver {
         (store.enabled() + listOfNotNull(JioSaavn.config.takeIf { jioSaavnOn() })).map { config ->
             async {
                 attempt(config) { searchIn(config, query) }
-                    .orEmpty().filterNot { it.id.isBlank() || it.title.isBlank() }.map { config to it }
+                    .orEmpty().filterNot { it.streamId.isBlank() || it.title.isBlank() }.map { config to it }
             }
         }.awaitAll().flatten()
     }
@@ -407,12 +413,12 @@ object AddonResolver {
     )
 
     /** One add-on's failure is that add-on missing the track, never the whole lookup failing. */
-    private suspend fun <T> attempt(config: AddonConfig, block: suspend () -> T): T? = try {
+    private suspend fun <T> attempt(config: AddonConfig, onNotFound: (AddonNotFound) -> Unit = {}, block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (e !is AddonNotFound) Log.w(TAG, "${config.name}: ${e.message}")
+        if (e is AddonNotFound) onNotFound(e) else Log.w(TAG, "${config.name}: ${e.message}")
         null
     }
 }
