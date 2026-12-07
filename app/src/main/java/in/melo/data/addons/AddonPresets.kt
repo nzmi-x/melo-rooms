@@ -78,12 +78,31 @@ object AddonPresets {
     interface Sink {
         fun hasUrl(url: String): Boolean
         fun add(url: String, manifest: AddonManifest)
+        /** Adds an add-on (enabled) at the head of the list; the plain [add] when a sink has no order. */
+        fun addFirst(url: String, manifest: AddonManifest) = add(url, manifest)
     }
 
     /** Which presets were already offered, so a deleted one is not re-added. */
     interface SeenStore {
         fun seen(): Set<String>
         fun markSeen(ids: Set<String>)
+    }
+
+    /**
+     * Makes sure the origin is installed, every launch: when no add-on has its address (token and all:
+     * the token is part of the URL, so another token is another add-on), it is installed first and enabled.
+     * Whether it was offered or deleted before does not matter: without it nothing is searched or resolved.
+     * Returns whether it had to be put back.
+     */
+    fun ensureOrigin(sink: Sink, log: (String) -> Unit = {}): Boolean {
+        if (sink.hasUrl(ORIGIN_URL)) return false
+        val origin = all.first()
+        sink.addFirst(
+            origin.baseUrl,
+            AddonManifest(id = origin.id, name = origin.name, description = origin.note, resources = listOf("search", "stream")),
+        )
+        log("origin add-on was missing; installed it as the first add-on")
+        return true
     }
 
     fun seed(sink: Sink, seen: SeenStore) {
@@ -122,12 +141,16 @@ object AddonPresets {
                     set(value) { prefs.edit().putBoolean("stock_retired", value).apply() }
             },
         )
-        seed(
-            object : Sink {
-                override fun hasUrl(url: String) = store.hasUrl(url)
-                override fun add(url: String, manifest: AddonManifest) { store.add(url, manifest) }
-            },
-            seenStore,
-        )
+        val sink = object : Sink {
+            override fun hasUrl(url: String) = store.hasUrl(url)
+            override fun add(url: String, manifest: AddonManifest) { store.add(url, manifest) }
+            override fun addFirst(url: String, manifest: AddonManifest) {
+                val added = store.add(url, manifest)
+                store.reorder(listOf(added.id) + store.addons.value.map { it.id }.filter { it != added.id })
+            }
+        }
+        seed(sink, seenStore)
+        // After the seed, whatever it did or did not do: the origin must be there.
+        ensureOrigin(sink) { android.util.Log.w("MeloAddons", it) }
     }
 }

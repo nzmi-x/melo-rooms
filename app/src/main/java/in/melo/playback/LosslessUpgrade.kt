@@ -233,6 +233,9 @@ internal class LosslessUpgrader(
             `in`.melo.data.AudioQuality.LOSSLESS) return
         val item = currentIsYouTubeCopy() ?: return
         val id = item.mediaId
+        // With nothing to ask, say so (once a session) instead of silently finding no copy.
+        if (NetworkMonitor.online.value && id !in refused &&
+            !UpgradeReports.requested(AddonResolver.playbackAddons().size + if (AddonResolver.jioSaavnOn()) 1 else 0)) return
         if (!canAsk() || id in refused || (!byHand && id in asked)) return
         if (job?.isActive == true) {
             if (jobFor == id) return

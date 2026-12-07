@@ -657,6 +657,7 @@
     <string name="rooms_clock_offset">Desfase del reloj: %d ms</string>
     <string name="addons_server_handles">La búsqueda y la resolución sin pérdida las gestiona tu servidor.</string>
     <string name="upgrade_failed">Falló la mejora: %s</string>
+    <string name="upgrade_no_addon">No hay ningún complemento sin pérdida configurado</string>
     <string name="prefetch_title">Precargar mis listas</string>
     <string name="prefetch_subtitle">Prepara en calidad sin pérdida, en el servidor, las canciones de las listas y álbumes que abres. Solo se envían títulos y artistas.</string>
     <string name="prefetch_status">Precarga: %1$d en cola · %2$d activas · %3$d hechas · %4$d fallidas</string>

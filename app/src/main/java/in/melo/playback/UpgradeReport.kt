@@ -93,6 +93,10 @@ internal object UpgradeReports {
 
     var warn: (String) -> Unit = { runCatching { android.util.Log.w("MeloUpgrade", it) } }
     var diagnostics: (String) -> Unit = { `in`.melo.data.diagnostics.DiagnosticLog.record("upgrade", it) }
+    private val _noAddon = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** An upgrade was asked for with no add-on to ask: once per session, for a snackbar. */
+    val noAddon: SharedFlow<Unit> = _noAddon.asSharedFlow()
+    @Volatile private var noAddonAnnounced = false
     @Volatile private var announced = false
     private val _last = java.util.concurrent.atomic.AtomicReference<UpgradeFailure?>()
     val last: UpgradeFailure? get() = _last.get()
@@ -104,7 +108,19 @@ internal object UpgradeReports {
         if (!announced) { announced = true; _snackbar.tryEmit(failure) }
     }
 
-    internal fun resetSession() { announced = false; _last.set(null) }
+    /**
+     * The check an upgrade starts with: false (and loud, once a session in the snackbar, every time in the
+     * log) when there is no add-on to ask, so it ends there instead of silently finding nothing.
+     */
+    fun requested(addonCount: Int): Boolean {
+        if (addonCount > 0) return true
+        warn("upgrade requested but no add-on is configured; nothing to ask")
+        diagnostics("upgrade requested with no add-on configured")
+        if (!noAddonAnnounced) { noAddonAnnounced = true; _noAddon.tryEmit(Unit) }
+        return false
+    }
+
+    internal fun resetSession() { announced = false; noAddonAnnounced = false; _last.set(null) }
 }
 
 /** What an audition came to. */

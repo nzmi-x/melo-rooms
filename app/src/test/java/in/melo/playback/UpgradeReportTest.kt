@@ -105,4 +105,19 @@ class UpgradeReportTest {
         assertTrue(UpgradeFailure.audioLike("audio/flac")); assertTrue(UpgradeFailure.audioLike("application/octet-stream; x=y"))
         assertFalse(UpgradeFailure.audioLike("text/html")); assertFalse(UpgradeFailure.audioLike("application/json"))
     }
+
+    @Test fun anUpgradeWithZeroAddonsIsLoudOnceInTheSnackbarAndStopsThere() = runTest(UnconfinedTestDispatcher()) {
+        var notices = 0
+        UpgradeReports.noAddon.onEach { notices++ }.launchIn(CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+        var auditions = 0
+        suspend fun upgrade(addons: Int) { if (UpgradeReports.requested(addons)) UpgradeFlow.attempt("c", { auditions++; AuditionResult.Ready(1) }) { _, _ -> } }
+        upgrade(0); upgrade(0); upgrade(0)
+        assertEquals(1, notices) // one snackbar per session
+        assertEquals(3, logs.size) // every request is a WARN
+        assertTrue(logs.all { it.contains("no add-on") })
+        assertEquals(0, auditions) // and nothing was started, so nothing spins
+        upgrade(1)
+        assertEquals(1, auditions)
+        assertEquals(3, logs.size)
+    }
 }

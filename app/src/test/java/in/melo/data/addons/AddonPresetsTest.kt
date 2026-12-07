@@ -9,6 +9,7 @@
 package `in`.melo.data.addons
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +19,7 @@ class AddonPresetsTest {
         val added = mutableListOf<String>()
         override fun hasUrl(url: String) = urls.any { AddonClient.normalizeBase(it).equals(AddonClient.normalizeBase(url), true) }
         override fun add(url: String, manifest: AddonManifest) { urls += url; added += manifest.id }
+        override fun addFirst(url: String, manifest: AddonManifest) { urls.add(0, url); added += manifest.id }
         fun removeByUrl(url: String) { urls.removeAll { it == url } }
     }
 
@@ -118,5 +120,57 @@ class AddonPresetsTest {
         assertEquals(config, policy.next(listOf(config), emptySet()))
         assertEquals(null, policy.next(listOf(config), setOf("o1")))
         assertTrue(policy.isOrigin(config))
+    }
+
+    @Test fun startupRestoresAMissingOriginAsTheFirstAddon() {
+        val sink = FakeSink(listOf("https://my.addon.example"))
+        val logs = mutableListOf<String>()
+        assertTrue(AddonPresets.ensureOrigin(sink) { logs += it })
+        assertEquals(listOf(AddonPresets.ORIGIN_URL, "https://my.addon.example"), sink.urls)
+        assertEquals(1, logs.size)
+        assertTrue(logs.single().contains("origin"))
+    }
+
+    @Test fun startupRestoresTheOriginEvenWhenItWasOfferedBefore() {
+        // The seeding marker says it was offered, and it is gone: seeding alone never brings it back, the repair does.
+        val sink = FakeSink(); val seen = FakeSeen().also { it.ids += "listen-together-origin" }
+        AddonPresets.seed(sink, seen)
+        assertTrue(sink.urls.isEmpty())
+        assertTrue(AddonPresets.ensureOrigin(sink))
+        assertEquals(listOf(AddonPresets.ORIGIN_URL), sink.urls)
+    }
+
+    @Test fun startupLeavesAnExistingOriginAloneAndIsIdempotent() {
+        val sink = FakeSink(listOf(AddonPresets.ORIGIN_URL + "/"))
+        val logs = mutableListOf<String>()
+        assertFalse(AddonPresets.ensureOrigin(sink) { logs += it })
+        assertFalse(AddonPresets.ensureOrigin(sink) { logs += it })
+        assertEquals(listOf(AddonPresets.ORIGIN_URL + "/"), sink.urls)
+        assertTrue(logs.isEmpty() && sink.added.isEmpty())
+        val fresh = FakeSink()
+        assertTrue(AddonPresets.ensureOrigin(fresh)); assertFalse(AddonPresets.ensureOrigin(fresh))
+        assertEquals(1, fresh.added.size)
+    }
+
+    @Test fun anOriginWithAnotherTokenIsAnotherAddonSoTheRealOneIsInstalled() {
+        val sink = FakeSink(listOf(AddonPresets.ORIGIN_URL.substringBeforeLast('/') + "/0000"))
+        assertTrue(AddonPresets.ensureOrigin(sink))
+        assertEquals(AddonPresets.ORIGIN_URL, sink.urls.first())
+        assertEquals(2, sink.urls.size)
+    }
+
+    @Test fun retireStockNeverRemovesTheOriginEvenWhenItsNameMatchesARetiredPreset() {
+        val renamed = AddonPresets.Installed("o1", AddonPresets.ORIGIN_URL, "ReZen")
+        val registry = FakeRegistry(renamed)
+        val seen = FakeSeen().also { it.ids += listOf("rezen", "monochrome-lossless", "listen-together-origin") }
+        assertEquals(0, AddonPresets.retireStock(registry, seen, FakeFlag()))
+        assertEquals(listOf(renamed), registry.list)
+    }
+
+    @Test fun aRegistryOfOnlyTheOriginSurvivesMigrationUntouched() {
+        val registry = FakeRegistry(origin)
+        val seen = FakeSeen().also { it.ids += listOf("monochrome-lossless", "rezen") }
+        assertEquals(0, AddonPresets.retireStock(registry, seen, FakeFlag()))
+        assertEquals(listOf(origin), registry.list)
     }
 }

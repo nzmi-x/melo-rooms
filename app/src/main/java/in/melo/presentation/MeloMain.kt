@@ -152,6 +152,8 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     LaunchedEffect(Unit) {
         `in`.melo.playback.UpgradeReports.snackbar.collect { model.showMessage(upgradeFailedFormat.format(it.errorCodeName)) }
     }
+    val noAddonText = stringResource(R.string.upgrade_no_addon)
+    LaunchedEffect(Unit) { `in`.melo.playback.UpgradeReports.noAddon.collect { model.showMessage(noAddonText) } }
     LaunchedEffect(pendingSharedLink) {
         val link = pendingSharedLink ?: return@LaunchedEffect
         try {
