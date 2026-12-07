@@ -11,27 +11,68 @@ package `in`.melo.data.addons
 import android.content.Context
 
 /**
- * Add-ons the build ships already listed, best first: the Listen Together origin,
- * then the public lossless add-ons as fallback.
+ * The one add-on the build ships already listed: the Listen Together origin. Search and lossless
+ * resolution are handled by that server; the add-on screen stays for entries the listener adds.
  *
- * Seeding goes through the ordinary [AddonStore.add], so presets are plain add-ons
- * afterwards: the listener can disable, reorder or delete them. Each preset is
- * offered once (its id is recorded), so a deleted one never comes back.
+ * Seeding goes through the ordinary [AddonStore.add], so the preset is a plain add-on
+ * afterwards: the listener can disable or delete it. A preset is offered once (its id is
+ * recorded), so a deleted one never comes back.
+ *
+ * Earlier builds also seeded two public add-ons; [retireStock] removes exactly those.
  */
 object AddonPresets {
-    /**
-     * Placeholder. naz sets the real origin host here before shipping; nothing
-     * resolves until then, and the fallbacks below take over.
-     */
     const val ORIGIN_URL = "https://origin.tinymong.dev/addon/86f1cd32575ee926981687019f71793a041cb12f8c5c784f"
 
     data class Preset(val id: String, val name: String, val baseUrl: String, val note: String)
 
     val all: List<Preset> = listOf(
-        Preset("listen-together-origin", "Listen Together Origin", ORIGIN_URL, "Self-hosted lossless origin; asked first."),
-        Preset("monochrome-lossless", "Monochrome Lossless", "https://bitchord-monochrome-addon.onrender.com", "Public lossless fallback."),
-        Preset("rezen", "ReZen", "https://rezenonance.onrender.com", "Public fallback."),
+        Preset("listen-together-origin", "Listen Together Origin", ORIGIN_URL, "Self-hosted lossless origin."),
     )
+
+    /** What earlier builds seeded besides the origin, by the id they recorded, the name and the address they gave it. */
+    val retired: List<Preset> = listOf(
+        Preset("monochrome-lossless", "Monochrome Lossless", "https://bitchord-monochrome-addon.onrender.com", ""),
+        Preset("rezen", "ReZen", "https://rezenonance.onrender.com", ""),
+    )
+
+    /** An add-on as the store lists it. */
+    data class Installed(val id: String, val url: String, val name: String)
+
+    interface Registry {
+        fun installed(): List<Installed>
+        fun remove(id: String)
+    }
+
+    /** Whether [retireStock] already ran on this install. */
+    interface DoneFlag {
+        var done: Boolean
+    }
+
+    /**
+     * Removes the stock add-ons an earlier build seeded, once. Only an add-on that matches a retired
+     * preset by address and name, and whose preset id the seeding marker (`seen`) says was offered, is
+     * removed; one the listener added themselves under another name, and the origin, stay. With no
+     * marker nothing is guessed: everything is left alone. Returns how many were removed.
+     */
+    fun retireStock(registry: Registry, seen: SeenStore, flag: DoneFlag): Int {
+        if (flag.done) return 0
+        flag.done = true
+        val marker = seen.seen()
+        if (marker.isEmpty()) return 0
+        var removed = 0
+        for (preset in retired) {
+            if (preset.id !in marker) continue
+            for (installed in registry.installed()) {
+                if (sameAddress(installed.url, ORIGIN_URL)) continue
+                if (sameAddress(installed.url, preset.baseUrl) && installed.name == preset.name) {
+                    registry.remove(installed.id); removed++
+                }
+            }
+        }
+        return removed
+    }
+
+    private fun sameAddress(a: String, b: String) = AddonClient.normalizeBase(a).equals(AddonClient.normalizeBase(b), ignoreCase = true)
 
     /** Where seeded presets go. [AddonStore] is the real one; tests use a double. */
     interface Sink {
@@ -61,19 +102,32 @@ object AddonPresets {
         if (offered.isNotEmpty()) seen.markSeen(offered)
     }
 
-    /** The one call the app makes, from `MeloApplication.onCreate`. */
+    /** The one call the app makes, from `MeloApplication.onCreate`: retire the old stock, then seed the origin. */
     fun seed(context: Context) {
         val store = AddonStore.get(context)
         val prefs = context.applicationContext.getSharedPreferences("melo_addon_presets", Context.MODE_PRIVATE)
+        val seenStore = object : SeenStore {
+            override fun seen(): Set<String> = prefs.getStringSet("seen", emptySet()).orEmpty().toSet()
+            override fun markSeen(ids: Set<String>) { prefs.edit().putStringSet("seen", seen() + ids).apply() }
+        }
+        retireStock(
+            object : Registry {
+                override fun installed() = store.addons.value.map { Installed(it.id, it.url, it.name) }
+                override fun remove(id: String) = store.remove(id)
+            },
+            seenStore,
+            object : DoneFlag {
+                override var done: Boolean
+                    get() = prefs.getBoolean("stock_retired", false)
+                    set(value) { prefs.edit().putBoolean("stock_retired", value).apply() }
+            },
+        )
         seed(
             object : Sink {
                 override fun hasUrl(url: String) = store.hasUrl(url)
                 override fun add(url: String, manifest: AddonManifest) { store.add(url, manifest) }
             },
-            object : SeenStore {
-                override fun seen(): Set<String> = prefs.getStringSet("seen", emptySet()).orEmpty().toSet()
-                override fun markSeen(ids: Set<String>) { prefs.edit().putStringSet("seen", seen() + ids).apply() }
-            },
+            seenStore,
         )
     }
 }

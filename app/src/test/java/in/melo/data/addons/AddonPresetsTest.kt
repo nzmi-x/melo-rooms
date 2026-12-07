@@ -27,44 +27,96 @@ class AddonPresetsTest {
         override fun markSeen(ids: Set<String>) { this.ids += ids }
     }
 
-    @Test fun presetsAreOrderedOriginFirst() {
-        assertEquals(
-            listOf("Listen Together Origin", "Monochrome Lossless", "ReZen"),
-            AddonPresets.all.map { it.name },
-        )
-        assertEquals(AddonPresets.ORIGIN_URL, AddonPresets.all[0].baseUrl)
-        assertEquals("https://bitchord-monochrome-addon.onrender.com", AddonPresets.all[1].baseUrl)
-        assertEquals("https://rezenonance.onrender.com", AddonPresets.all[2].baseUrl)
-        assertEquals(AddonPresets.all.size, AddonPresets.all.map { it.id }.toSet().size)
+    private val monochrome = AddonPresets.retired[0]
+    private val rezen = AddonPresets.retired[1]
+
+    private class FakeRegistry(vararg initial: AddonPresets.Installed) : AddonPresets.Registry {
+        val list = initial.toMutableList()
+        override fun installed() = list.toList()
+        override fun remove(id: String) { list.removeAll { it.id == id } }
     }
 
-    @Test fun seedsInOrderOnFirstRun() {
+    private class FakeFlag : AddonPresets.DoneFlag { override var done = false }
+
+    private fun installed(id: String, p: AddonPresets.Preset) = AddonPresets.Installed(id, p.baseUrl, p.name)
+    private val origin = AddonPresets.Installed("o1", AddonPresets.ORIGIN_URL, "Listen Together Origin")
+    private val mine = AddonPresets.Installed("u1", "https://my.addon.example", "My addon")
+
+    @Test fun aFreshInstallSeedsExactlyTheOrigin() {
         val sink = FakeSink(); val seen = FakeSeen()
         AddonPresets.seed(sink, seen)
-        assertEquals(AddonPresets.all.map { it.id }, sink.added)
-        assertEquals(AddonPresets.all.map { it.baseUrl }, sink.urls)
+        assertEquals(listOf("listen-together-origin"), sink.added)
+        assertEquals(listOf(AddonPresets.ORIGIN_URL), sink.urls)
+        assertEquals(1, AddonPresets.all.size)
+        assertTrue(AddonPresets.all.none { it.name == "Monochrome Lossless" || it.name == "ReZen" })
     }
 
-    @Test fun seedingIsIdempotent() {
+    @Test fun seedingIsIdempotentAndADeletedOriginIsNotResurrected() {
         val sink = FakeSink(); val seen = FakeSeen()
         AddonPresets.seed(sink, seen)
         AddonPresets.seed(sink, seen)
-        assertEquals(AddonPresets.all.size, sink.added.size)
+        assertEquals(1, sink.added.size)
+        sink.removeByUrl(AddonPresets.ORIGIN_URL)
+        AddonPresets.seed(sink, seen)
+        assertEquals(1, sink.added.size)
     }
 
-    @Test fun deletedPresetIsNotResurrected() {
-        val sink = FakeSink(); val seen = FakeSeen()
+    @Test fun anExistingOriginWithTheSameUrlIsNotDuplicated() {
+        val sink = FakeSink(listOf(AddonPresets.ORIGIN_URL + "/")); val seen = FakeSeen()
         AddonPresets.seed(sink, seen)
-        sink.removeByUrl("https://rezenonance.onrender.com")
-        AddonPresets.seed(sink, seen)
-        assertTrue("https://rezenonance.onrender.com" !in sink.urls)
-        assertEquals(AddonPresets.all.size, sink.added.size)
+        assertTrue(sink.added.isEmpty())
+        assertTrue("listen-together-origin" in seen.ids)
     }
 
-    @Test fun existingAddonWithSameUrlIsNotDuplicated() {
-        val sink = FakeSink(listOf("https://rezenonance.onrender.com/")); val seen = FakeSeen()
-        AddonPresets.seed(sink, seen)
-        assertEquals(listOf("listen-together-origin", "monochrome-lossless"), sink.added)
-        assertTrue("rezen" in seen.ids)
+    @Test fun migrationRemovesTheSeededStockAndKeepsTheOriginAndAUserAddedOne() {
+        val registry = FakeRegistry(origin, installed("m1", monochrome), installed("r1", rezen), mine)
+        val seen = FakeSeen().also { it.ids += listOf("listen-together-origin", "monochrome-lossless", "rezen") }
+        val removed = AddonPresets.retireStock(registry, seen, FakeFlag())
+        assertEquals(2, removed)
+        assertEquals(listOf("o1", "u1"), registry.list.map { it.id })
+    }
+
+    @Test fun aUserAddedAddonKeptUnderItsOwnNameSurvivesEvenAtAStockAddress() {
+        // Same address as a stock preset, but a name the seeding never gave it: the listener's own entry.
+        val theirs = AddonPresets.Installed("u2", rezen.baseUrl, "My ReZen")
+        val registry = FakeRegistry(origin, theirs)
+        val seen = FakeSeen().also { it.ids += listOf("rezen") }
+        assertEquals(0, AddonPresets.retireStock(registry, seen, FakeFlag()))
+        assertEquals(2, registry.list.size)
+    }
+
+    @Test fun migrationRunsOnceAndIsIdempotent() {
+        val registry = FakeRegistry(origin, installed("m1", monochrome))
+        val seen = FakeSeen().also { it.ids += "monochrome-lossless" }
+        val flag = FakeFlag()
+        assertEquals(1, AddonPresets.retireStock(registry, seen, flag))
+        assertTrue(flag.done)
+        // The listener adds it back on purpose afterwards: a second run leaves it.
+        registry.list += installed("m2", monochrome)
+        assertEquals(0, AddonPresets.retireStock(registry, seen, flag))
+        assertEquals(listOf("o1", "m2"), registry.list.map { it.id })
+    }
+
+    @Test fun withNoMarkerNothingIsGuessedAndNothingIsRemoved() {
+        val registry = FakeRegistry(origin, installed("m1", monochrome), installed("r1", rezen), mine)
+        val flag = FakeFlag()
+        assertEquals(0, AddonPresets.retireStock(registry, FakeSeen(), flag))
+        assertEquals(4, registry.list.size)
+    }
+
+    @Test fun theOriginIsNeverRemovedEvenIfSomethingClaimsItsId() {
+        val registry = FakeRegistry(origin)
+        val seen = FakeSeen().also { it.ids += listOf("listen-together-origin", "monochrome-lossless", "rezen") }
+        assertEquals(0, AddonPresets.retireStock(registry, seen, FakeFlag()))
+        assertEquals(listOf("o1"), registry.list.map { it.id })
+    }
+
+    @Test fun withTheOriginAsTheOnlyAddonItIsWhatSearchAndResolveAsk() {
+        val config = AddonConfig(id = "o1", url = AddonPresets.ORIGIN_URL, name = "Listen Together Origin")
+        val policy = `in`.melo.data.downloads.LosslessDownloadPolicy()
+        assertEquals(listOf(config), policy.order(listOf(config)))
+        assertEquals(config, policy.next(listOf(config), emptySet()))
+        assertEquals(null, policy.next(listOf(config), setOf("o1")))
+        assertTrue(policy.isOrigin(config))
     }
 }

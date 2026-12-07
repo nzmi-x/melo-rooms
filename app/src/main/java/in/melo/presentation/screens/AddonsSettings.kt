@@ -102,6 +102,10 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
     }
 
     SettingsScaffold(stringResource(R.string.settings_addons_title), navController) {
+        Text(
+            stringResource(R.string.addons_server_handles),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+        )
         SettingsSection(title = null, footer = stringResource(R.string.addons_direct_stream_footer)) {
             SwitchSettingItem(
                 title = stringResource(R.string.addons_direct_stream),

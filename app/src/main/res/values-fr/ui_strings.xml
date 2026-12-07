@@ -655,6 +655,7 @@
     <string name="bot_err_not_host">Seul l\'hôte peut contrôler le bot.</string>
     <string name="bot_err_no_bot">Ce salon n\'a pas de bot.</string>
     <string name="rooms_clock_offset">Décalage d\'horloge : %d ms</string>
+    <string name="addons_server_handles">La recherche et la résolution sans perte sont gérées par votre serveur.</string>
     <string name="prefetch_title">Précharger mes playlists</string>
     <string name="prefetch_subtitle">Prépare en qualité sans perte, sur le serveur, les titres des playlists et albums que vous ouvrez. Seuls les titres et les artistes sont envoyés.</string>
     <string name="prefetch_status">Préchargement : %1$d en attente · %2$d en cours · %3$d terminés · %4$d échecs</string>
