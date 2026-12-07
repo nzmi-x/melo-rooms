@@ -656,6 +656,7 @@
     <string name="bot_err_no_bot">Esta sala não tem bot.</string>
     <string name="rooms_clock_offset">Diferença do relógio: %d ms</string>
     <string name="addons_server_handles">A busca e a resolução sem perdas são feitas pelo seu servidor.</string>
+    <string name="upgrade_failed">Falha na melhoria: %s</string>
     <string name="prefetch_title">Pré-carregar minhas playlists</string>
     <string name="prefetch_subtitle">Prepara em qualidade sem perdas, no servidor, as músicas das playlists e álbuns que você abre. Só títulos e artistas são enviados.</string>
     <string name="prefetch_status">Pré-carregamento: %1$d na fila · %2$d ativos · %3$d concluídos · %4$d com falha</string>

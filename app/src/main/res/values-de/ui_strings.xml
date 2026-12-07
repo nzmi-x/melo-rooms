@@ -653,6 +653,7 @@
     <string name="bot_err_no_bot">Dieser Raum hat keinen Bot.</string>
     <string name="rooms_clock_offset">Uhrversatz: %d ms</string>
     <string name="addons_server_handles">Suche und verlustfreie Auflösung übernimmt dein Server.</string>
+    <string name="upgrade_failed">Upgrade fehlgeschlagen: %s</string>
     <string name="prefetch_title">Meine Playlists vorladen</string>
     <string name="prefetch_subtitle">Macht die Titel geöffneter Playlists und Alben auf dem Server verlustfrei, bevor du einen antippst. Gesendet werden nur Titel und Künstler.</string>
     <string name="prefetch_status">Vorladen: %1$d wartend · %2$d aktiv · %3$d fertig · %4$d fehlgeschlagen</string>

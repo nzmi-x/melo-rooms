@@ -58,9 +58,13 @@ internal object AddonPlayback {
 internal class AddonStreamSources(context: Context) {
     // Through a shared cache, so a copy proved by a silent player is already on the device when the
     // real one switches to it: the switch then costs a decoder start rather than a new download.
-    private val http = CacheDataSource.Factory()
-        .setCache(AddonAudioCache.cache(context))
-        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(AddonClient.client))
+    private val cache = AddonAudioCache.cache(context)
+    private val okHttp = OkHttpDataSource.Factory(AddonClient.client)
+
+    /** The shared-cache reader; what the server sends upstream is written to [probe]. */
+    private fun http(probe: StreamProbe) = CacheDataSource.Factory()
+        .setCache(cache)
+        .setUpstreamDataSourceFactory(androidx.media3.datasource.DataSource.Factory { ProbingDataSource(okHttp.createDataSource(), probe) })
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     private val noDrm = { _: MediaItem -> DrmSessionManager.DRM_UNSUPPORTED }
     private var policy: LoadErrorHandlingPolicy? = null
@@ -81,6 +85,7 @@ internal class AddonStreamSources(context: Context) {
             // Each answer is its own file, keyed by its address: a shared key would mix it with the YouTube copy.
             .setCustomCacheKey(null)
             .build()
+        val http = http(StreamProbes.begin(original.mediaId))
         val factory: MediaSource.Factory = when (transport) {
             StreamTransport.Dash -> DashMediaSource.Factory(http)
             StreamTransport.Hls -> HlsMediaSource.Factory(http)
@@ -90,6 +95,39 @@ internal class AddonStreamSources(context: Context) {
         policy?.let(factory::setLoadErrorHandlingPolicy)
         return factory.createMediaSource(item)
     }
+}
+
+/**
+ * Reads through [inner] and notes into [probe] what the server answered: the status (also when the
+ * answer is a refusal), the content type, the bytes promised, and the bytes that actually arrived.
+ */
+@UnstableApi
+internal class ProbingDataSource(
+    private val inner: androidx.media3.datasource.HttpDataSource,
+    private val probe: StreamProbe,
+) : androidx.media3.datasource.DataSource {
+    private fun header(headers: Map<String, List<String>>, name: String) =
+        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+
+    private fun note(status: Int?, headers: Map<String, List<String>>) {
+        probe.status = status ?: probe.status
+        header(headers, "Content-Type")?.let { probe.contentType = it }
+        probe.promised(header(headers, "Content-Range"), header(headers, "Content-Length"))
+    }
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) = inner.addTransferListener(transferListener)
+
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long = try {
+        inner.open(dataSpec).also { note(inner.responseCode, inner.responseHeaders) }
+    } catch (e: androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+        note(e.responseCode, e.headerFields)
+        throw e
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = inner.read(buffer, offset, length).also { probe.received(it) }
+    override fun getUri(): android.net.Uri? = inner.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+    override fun close() = inner.close()
 }
 
 /** Add-on audio heard lately, kept apart from the recent-audio cache and cleared by the system when space runs low. */

@@ -199,7 +199,14 @@ internal class LosslessUpgrader(
             return
         }
         Log.w(TAG, "switched copy of ${item.mediaId} failed (${error.errorCodeName}); back to YouTube Music")
+        report(item.mediaId, error.errorCodeName)
         revert(item, player.currentPosition)
+    }
+
+    /** Reports a failure of the copy this item was switched to, with what the server said. */
+    private fun report(mediaId: String, code: String) {
+        val url = LosslessUpgrade.streamFor(mediaId)?.stream?.url
+        UpgradeReports.failed(UpgradeFailure.of(mediaId, code, url, StreamProbes.last(mediaId)))
     }
 
     private fun currentIsYouTubeCopy(): MediaItem? {
@@ -289,23 +296,11 @@ internal class LosslessUpgrader(
                 Log.d(TAG, "'${target.title}': too little of the track left to switch")
                 return
             }
-            val proved = audition(item, found, at, playingMs ?: 0L, slack) ?: return
-            // The switch seeks, and a blend reads a seek as the listener's own: the tail of the
-            // track being left would be cut off mid-fade. It waits for the blend to finish.
-            if (blending()) {
-                Log.d(TAG, "'${target.title}': proved during a transition; switching once it ends")
-                withTimeoutOrNull(BLEND_WAIT_MS) { while (blending()) delay(STEP_MS) }
-                if (blending()) return
+            // The copy is proved on a silent player while the item that is playing carries on; only a
+            // proved copy is swapped in, and a failure is reported (log, diagnostics, first-time snackbar).
+            UpgradeFlow.attempt(found, { audition(item, found, at, playingMs ?: 0L, slack) }) { stream, provedTo ->
+                finishSwitch(item, stream, target.title, playingMs ?: 0L, slack, provedTo)
             }
-            // The queue may have moved on while the copy was proved.
-            val now = player.currentMediaItem
-            if (now?.mediaId != id || LosslessUpgrade.isMarked(now.localConfiguration?.uri)) {
-                shelved[id] = found
-                Log.d(TAG, "'${target.title}': proved, but the queue moved on; kept for a return")
-                return
-            }
-            if (!LosslessUpgrade.enoughLeft(player.currentPosition, player.duration)) return
-            switch(now, found, playingMs ?: 0L, slack, proved)
         } finally {
             // A look cut short by the queue moving on learned nothing; only an answer counts.
             if (answered) asked += id
@@ -314,12 +309,34 @@ internal class LosslessUpgrader(
         }
     }
 
+    /** After a proved audition: wait out a blend, make sure the queue has not moved on, then swap. */
+    private suspend fun finishSwitch(item: MediaItem, found: ResolvedStream, title: String, playingMs: Long, slack: Int, proved: Long) {
+        val id = item.mediaId
+        // The switch seeks, and a blend reads a seek as the listener's own: the tail of the
+        // track being left would be cut off mid-fade. It waits for the blend to finish.
+        if (blending()) {
+            Log.d(TAG, "'$title': proved during a transition; switching once it ends")
+            withTimeoutOrNull(BLEND_WAIT_MS) { while (blending()) delay(STEP_MS) }
+            if (blending()) return
+        }
+        // The queue may have moved on while the copy was proved.
+        val now = player.currentMediaItem
+        if (now?.mediaId != id || LosslessUpgrade.isMarked(now.localConfiguration?.uri)) {
+            shelved[id] = found
+            Log.d(TAG, "'$title': proved, but the queue moved on; kept for a return")
+            return
+        }
+        if (!LosslessUpgrade.enoughLeft(player.currentPosition, player.duration)) return
+        switch(now, found, playingMs, slack, proved)
+    }
+
     /**
      * Plays the copy silently from [at] until it has proved itself: it opens, its
      * length agrees, a lossless promise decodes as lossless, and it buffers ahead.
-     * Returns how far it buffered, or null when it failed any of that.
+     * Returns how far it buffered, or why it failed (with what the server said). The item that is
+     * playing is never touched here.
      */
-    private suspend fun audition(item: MediaItem, stream: ResolvedStream, at: Long, playingMs: Long, slackSec: Int): Long? {
+    private suspend fun audition(item: MediaItem, stream: ResolvedStream, at: Long, playingMs: Long, slackSec: Int): AuditionResult {
         val started = android.os.SystemClock.elapsedRealtime()
         val audition = ExoPlayer.Builder(context).build().apply {
             volume = 0f
@@ -328,35 +345,38 @@ internal class LosslessUpgrader(
             seekTo(at)
             prepare()
         }
+        fun failed(code: String) = AuditionResult.Failed(
+            UpgradeFailure.of(item.mediaId, code, stream.stream.url, StreamProbes.last(item.mediaId)),
+        )
         try {
             return withTimeoutOrNull(AUDITION_MS) {
                 while (true) {
                     audition.playerError?.let {
                         Log.w(TAG, "copy from ${stream.addonName} refused before it was heard: ${it.errorCodeName}")
-                        return@withTimeoutOrNull null
+                        return@withTimeoutOrNull failed(it.errorCodeName)
                     }
-                    if (audition.playbackState == Player.STATE_ENDED) return@withTimeoutOrNull null
+                    if (audition.playbackState == Player.STATE_ENDED) return@withTimeoutOrNull failed("ENDED_BEFORE_PROVED")
                     val length = audition.duration
                     if (audition.playbackState == Player.STATE_READY && length > 0) {
                         if (playingMs > 0 && abs(length - playingMs) > slackSec * 1000L) {
                             Log.w(TAG, "copy from ${stream.addonName} runs ${length}ms against ${playingMs}ms; refused")
-                            return@withTimeoutOrNull null
+                            return@withTimeoutOrNull failed("LENGTH_MISMATCH")
                         }
                         val mime = audition.audioFormat?.sampleMimeType
                         if (mime != null && stream.format.isLossless == true && !isLosslessMime(mime)) {
                             Log.w(TAG, "copy from ${stream.addonName} promised lossless and decoded $mime; refused")
-                            return@withTimeoutOrNull null
+                            return@withTimeoutOrNull failed("NOT_LOSSLESS")
                         }
                         val wanted = player.currentPosition + PREBUFFER_MS
                         if (audition.bufferedPosition >= wanted || audition.bufferedPercentage >= 100) {
                             Log.d(TAG, "copy from ${stream.addonName} proved in ${android.os.SystemClock.elapsedRealtime() - started}ms")
-                            return@withTimeoutOrNull audition.bufferedPosition
+                            return@withTimeoutOrNull AuditionResult.Ready(audition.bufferedPosition)
                         }
                     }
                     delay(STEP_MS)
                 }
                 @Suppress("UNREACHABLE_CODE") null
-            }.also { if (it == null) Log.d(TAG, "copy from ${stream.addonName} never proved itself") }
+            } ?: failed("AUDITION_TIMEOUT").also { Log.d(TAG, "copy from ${stream.addonName} never proved itself") }
         } finally {
             withContext(NonCancellable) { audition.release() }
         }
@@ -377,7 +397,6 @@ internal class LosslessUpgrader(
 
     /** The switched copy has to report the same length once it plays; otherwise it is put back. */
     private fun watchSwitch(mediaId: String, position: Long, playingMs: Long, slackSec: Int) {
-        if (playingMs <= 0) return
         watch?.cancel()
         watch = scope.launch {
             val agreed = withTimeoutOrNull(PROVE_MS) {
@@ -385,7 +404,8 @@ internal class LosslessUpgrader(
                     if (player.currentMediaItem?.mediaId != mediaId) return@withTimeoutOrNull true
                     val now = player.duration
                     if (player.playbackState == Player.STATE_READY && now > 0) {
-                        return@withTimeoutOrNull abs(now - playingMs) <= slackSec * 1000L
+                        // With no measured length to compare, READY alone is the proof.
+                        return@withTimeoutOrNull playingMs <= 0 || abs(now - playingMs) <= slackSec * 1000L
                     }
                     if (player.playbackState == Player.STATE_ENDED) return@withTimeoutOrNull false
                     delay(STEP_MS)
@@ -394,7 +414,9 @@ internal class LosslessUpgrader(
             }
             if (agreed == true) return@launch
             val item = player.currentMediaItem?.takeIf { it.mediaId == mediaId } ?: return@launch
-            Log.w(TAG, "switched copy of $mediaId reports ${player.duration}ms against ${playingMs}ms; put back")
+            val notReady = player.playbackState != Player.STATE_READY
+            Log.w(TAG, "switched copy of $mediaId " + if (notReady) "never became ready; put back" else "reports ${player.duration}ms against ${playingMs}ms; put back")
+            report(mediaId, if (notReady) "NOT_READY" else "LENGTH_MISMATCH")
             revert(item, position)
         }
     }

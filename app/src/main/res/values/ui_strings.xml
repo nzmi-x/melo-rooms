@@ -655,6 +655,7 @@
     <string name="bot_err_no_bot">This room has no bot.</string>
     <string name="rooms_clock_offset">Clock offset: %d ms</string>
     <string name="addons_server_handles">Search and lossless resolution are handled by your server.</string>
+    <string name="upgrade_failed">Upgrade failed: %s</string>
     <string name="prefetch_title">Prefetch my playlists</string>
     <string name="prefetch_subtitle">Make the songs of playlists and albums you open lossless on the server before you tap one. Only titles and artists are sent.</string>
     <string name="prefetch_status">Prefetch: %1$d queued · %2$d active · %3$d done · %4$d failed</string>

@@ -147,6 +147,11 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); model.consumeMessage() }
     }
+    // The first time an upgrade to a better copy fails in a session, say why (the diagnostics report has the rest).
+    val upgradeFailedFormat = stringResource(R.string.upgrade_failed)
+    LaunchedEffect(Unit) {
+        `in`.melo.playback.UpgradeReports.snackbar.collect { model.showMessage(upgradeFailedFormat.format(it.errorCodeName)) }
+    }
     LaunchedEffect(pendingSharedLink) {
         val link = pendingSharedLink ?: return@LaunchedEffect
         try {
