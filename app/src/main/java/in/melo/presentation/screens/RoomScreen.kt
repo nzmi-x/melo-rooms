@@ -259,7 +259,7 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                         }
                     }
                     Text(
-                        if (model.elsewhereRoom != null) stringResource(R.string.bot_in_other_room)
+                        if (model.elsewhere) stringResource(R.string.bot_in_other_room)
                         else stringResource(if (model.following) R.string.bot_following else R.string.bot_not_following),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (model.controlsVisible) {

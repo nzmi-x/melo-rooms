@@ -64,9 +64,13 @@ data class BotState(
     val channelName: String? = null,
     /** The room the bot is attached to; when it is not this one, `connected` is false. */
     val room: String? = null,
+    /** `elsewhere`: the bot follows another room, so this room's controls must not act on it. */
+    val reason: String? = null,
     /** Channels the bot has listed (see `bot.refresh`). */
     val channels: List<BotChannel> = emptyList(),
-)
+) {
+    val isElsewhere: Boolean get() = reason.equals("elsewhere", ignoreCase = true)
+}
 
 @Serializable
 data class BotChannel(

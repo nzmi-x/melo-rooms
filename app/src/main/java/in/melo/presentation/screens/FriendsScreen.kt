@@ -133,10 +133,9 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onMess
     ui.friends.forEach { friend ->
         FriendRow(friend, invited = FriendsPresentation.invitedMarker(friend, ui.invited), onJoin = {
             ensureName {
-                val code = FriendsPresentation.joinRoom(friend)
                 joiningOwner = friend.userId
-                // A room that asks first is knocked on (internally by its code); every other room is entered by its owner.
-                if (FriendsPresentation.needsKnock(friend)) wired.join.join(friend.userId, code)
+                // A room that asks first is knocked on and admitted by its owner; every other room is entered by its owner too.
+                if (FriendsPresentation.needsKnock(friend)) wired.join.join(friend.userId)
                 else RoomSessionHost.joinOwner(context, friend.userId)
             }
         })
@@ -177,7 +176,7 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onMess
 
 /** Your own room: who may enter, and (when private) whom you invite. */
 @Composable
-private fun MyRoomRow(policy: RoomPolicy, inRoom: Boolean, onPolicy: (RoomPolicy) -> Unit, onOpen: () -> Unit, onInvite: () -> Unit) {
+private fun MyRoomRow(policy: RoomPolicy?, inRoom: Boolean, onPolicy: (RoomPolicy) -> Unit, onOpen: () -> Unit, onInvite: () -> Unit) {
     MeloCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,6 +215,7 @@ private fun FriendRow(friend: Friend, invited: Boolean, onJoin: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(friend.name.ifBlank { friend.userId }, style = MaterialTheme.typography.titleMedium)
                     status?.let { StatusChip(it) }
+                    if (FriendsPresentation.playing(friend)) StatusChip(null)
                     if (invited) Text(stringResource(R.string.friends_invited), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                 }
                 Text(
@@ -232,12 +232,12 @@ private fun FriendRow(friend: Friend, invited: Boolean, onJoin: () -> Unit) {
 }
 
 @Composable
-private fun StatusChip(status: FriendStatus) {
+private fun StatusChip(status: FriendStatus?) {
     val label = stringResource(when (status) {
         FriendStatus.Open -> R.string.friends_status_open
         FriendStatus.AskFirst -> R.string.friends_status_ask
         FriendStatus.Private -> R.string.friends_status_private
-        FriendStatus.Playing -> R.string.friends_status_playing
+        null -> R.string.friends_status_playing // music is on, whatever the access
     })
     Text(
         label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer,

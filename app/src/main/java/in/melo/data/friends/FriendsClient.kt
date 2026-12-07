@@ -67,13 +67,16 @@ interface FriendsApi {
     suspend fun setPolicy(friendId: String, policy: FriendPolicy): Result<Unit>
     /** Asks to enter [ownerId]'s room (the server also takes a room code here). */
     suspend fun knock(ownerId: String): Result<KnockOutcome>
-    suspend fun admit(roomCode: String, token: String): Result<StateMessage>
+    /** Takes the admission a knock was granted on [ownerId]'s room. */
+    suspend fun admit(ownerId: String, token: String): Result<StateMessage>
     /** The friends identity, registered on first use. */
     suspend fun userId(): Result<String>
     /** Who may walk into this listener's own room. */
     suspend fun setRoomPolicy(policy: RoomPolicy): Result<Unit> = Result.failure(UnsupportedOperationException())
     /** Lets [userId] into this listener's private room. */
     suspend fun invite(userId: String): Result<Unit> = Result.failure(UnsupportedOperationException())
+    /** Everyone invited to this listener's own room, as the server holds it. */
+    suspend fun invites(): Result<List<String>> = Result.failure(UnsupportedOperationException())
     /** The full friends answer, with this listener's own room settings. */
     suspend fun overview(): Result<FriendsResponse> = friends().map { FriendsResponse(it) }
 }
@@ -82,9 +85,11 @@ interface FriendsApi {
 object Routes {
     const val FRIENDS = "/friends"
     fun policy() = "/rooms/mine/policy"
-    fun invite(ownerId: String?) = "/rooms/${ownerId?.takeIf(String::isNotBlank) ?: "mine"}/invite"
+    const val MINE = "/rooms/mine"
+    /** The server has no `mine` alias here: it needs the caller's own user id. */
+    fun invite(ownerId: String) = "/rooms/$ownerId/invite"
     fun knock(ownerId: String) = "/rooms/$ownerId/knock"
-    fun admit(roomCode: String) = "/rooms/$roomCode/admit"
+    fun admit(ownerId: String) = "/rooms/$ownerId/admit"
 }
 
 class FriendsClient(
@@ -124,17 +129,36 @@ class FriendsClient(
 
     override suspend fun userId() = runCatching { identity().userId }.onFailure { if (it is CancellationException) throw it }
 
-    override suspend fun overview() = call("GET", Routes.FRIENDS, null, parseWith(FriendsResponse.serializer()))
+    /**
+     * `GET /friends`, with this listener's own room. A server that does not put `room` in that answer is asked for it
+     * (`GET /rooms/mine` and the invite list), so the policy and the invites survive a cold start either way.
+     */
+    override suspend fun overview(): Result<FriendsResponse> {
+        val answer = getFriends().getOrElse { return Result.failure(it) }
+        if (answer.room != null) return Result.success(answer)
+        val policy = call("GET", Routes.MINE, null, parseWith(MineResponse.serializer())).getOrNull()?.policy ?: return Result.success(answer)
+        val invited = invites().getOrNull() ?: return Result.success(answer.copy(room = MyRoom(policy, emptyList())))
+        return Result.success(answer.copy(room = MyRoom(policy, invited)))
+    }
 
-    override suspend fun friends() = overview().map { it.friends }
+    private suspend fun getFriends() = call("GET", Routes.FRIENDS, null, parseWith(FriendsResponse.serializer()))
+
+    override suspend fun friends() = getFriends().map { it.friends }
 
     // The routes, as the server exposes them (see [Routes]).
     override suspend fun setRoomPolicy(policy: RoomPolicy) =
         call("POST", Routes.policy(), body(RoomPolicyRequest.serializer(), RoomPolicyRequest(policy.wire)), parseWith(OkResponse.serializer())).map { }
 
-    /** Into this listener's own room: by their own user id when it is known, else `mine`. */
-    override suspend fun invite(userId: String) =
-        call("POST", Routes.invite(store.identity?.userId), body(InviteRequest.serializer(), InviteRequest(userId)), parseWith(OkResponse.serializer())).map { }
+    /** Into this listener's own room, by their own (authenticated) user id. */
+    override suspend fun invite(userId: String): Result<Unit> {
+        val me = userId().getOrElse { return Result.failure(it) }
+        return call("POST", Routes.invite(me), body(InviteRequest.serializer(), InviteRequest(userId)), parseWith(InvitesResponse.serializer())).map { }
+    }
+
+    override suspend fun invites(): Result<List<String>> {
+        val me = userId().getOrElse { return Result.failure(it) }
+        return call("GET", Routes.invite(me), null, parseWith(InvitesResponse.serializer())).map { r -> r.invites.map { it.userId } }
+    }
 
     override suspend fun setPolicy(friendId: String, policy: FriendPolicy) =
         call("POST", "/friends/$friendId/policy", body(PolicyRequest.serializer(), PolicyRequest(policy.wire)), parseWith(OkResponse.serializer())).map { }
@@ -144,6 +168,6 @@ class FriendsClient(
             KnockOutcome.of(it) ?: throw FriendsException(0, "unknown knock status ${it.status}")
         }
 
-    override suspend fun admit(roomCode: String, token: String) =
-        call("POST", Routes.admit(roomCode), body(AdmitRequest.serializer(), AdmitRequest(token)), parseWith(StateMessage.serializer()))
+    override suspend fun admit(ownerId: String, token: String) =
+        call("POST", Routes.admit(ownerId), body(AdmitRequest.serializer(), AdmitRequest(token)), parseWith(StateMessage.serializer()))
 }

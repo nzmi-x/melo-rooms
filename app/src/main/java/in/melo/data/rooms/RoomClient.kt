@@ -15,6 +15,10 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -44,22 +48,68 @@ fun interface RoomConnector {
     suspend fun connect(url: String, block: suspend (RoomSession) -> Unit)
 }
 
-/** The server closed the socket for a reason a retry cannot fix (for example [RoomClient.SEAT_TAKEN]). */
-class RoomRejectedException(val code: Int, message: String) : Exception(message)
+/** The server closed the socket for a reason a retry cannot fix (see [RoomRefusal.terminal]); [code] is the close status. */
+class RoomRejectedException(val code: Int, message: String) : Exception(message) {
+    val refusal: RoomRefusal get() = RoomRefusal.of(code, message.orEmpty())
+}
+
+/** Why the server refused a socket, from its close status and reason (never from the status alone: 4403 means five things). */
+enum class RoomRefusal(val wire: String) {
+    SeatTaken("seat_taken"), AdmissionRequired("admission_required"), InviteOnly("invite_only"), RoomFull("room_full"),
+    BadIdentity("bad_identity"), UnknownRoom("unknown_room"), BadRequest("bad_request"), Rejected("rejected");
+
+    companion object {
+        /** Closes a retry cannot fix: bad request, bad device token, refused entry, unknown owner or room. */
+        val TERMINAL_CODES = setOf(4400, 4401, 4403, 4404)
+        fun terminal(code: Int) = code in TERMINAL_CODES
+
+        fun of(code: Int, reason: String): RoomRefusal {
+            val r = reason.lowercase()
+            return when (code) {
+                4400 -> BadRequest
+                4401 -> BadIdentity
+                4404 -> UnknownRoom
+                4403 -> when {
+                    "seat" in r -> SeatTaken
+                    "admission" in r -> AdmissionRequired
+                    "invite" in r || "private" in r -> InviteOnly
+                    "full" in r -> RoomFull
+                    else -> Rejected
+                }
+                else -> Rejected
+            }
+        }
+    }
+}
 
 class KtorRoomConnector(private val http: HttpClient = HttpClient(OkHttp) { install(WebSockets) }) : RoomConnector {
     override suspend fun connect(url: String, block: suspend (RoomSession) -> Unit) {
+        val caller = currentCoroutineContext()[Job]
         http.webSocket(urlString = url) {
-            block(object : RoomSession {
-                override suspend fun send(text: String) = this@webSocket.send(Frame.Text(text))
-                override suspend fun receive(onText: suspend (String) -> Unit) {
-                    for (frame in incoming) if (frame is Frame.Text) onText(frame.readText())
-                }
-            })
-            val reason = runCatching { closeReason.await() }.getOrNull()
-            if (reason != null && reason.code.toInt() == RoomClient.SEAT_TAKEN) throw RoomRejectedException(reason.code.toInt(), reason.message.ifBlank { "seat taken" })
+            /** The server's close status and reason, when it closed the socket on us for a reason a retry cannot fix. */
+            suspend fun refusal(wait: Long): RoomRejectedException? = withContext(NonCancellable) {
+                val reason = withTimeoutOrNull(wait) { runCatching { closeReason.await() }.getOrNull() } ?: return@withContext null
+                if (RoomRefusal.terminal(reason.code.toInt())) RoomRejectedException(reason.code.toInt(), reason.message.ifBlank { "closed ${reason.code}" }) else null
+            }
+            try {
+                block(object : RoomSession {
+                    override suspend fun send(text: String) = this@webSocket.send(Frame.Text(text))
+                    override suspend fun receive(onText: suspend (String) -> Unit) {
+                        for (frame in incoming) if (frame is Frame.Text) onText(frame.readText())
+                    }
+                })
+            } catch (e: Throwable) {
+                // Our own cancellation passes through; a session that was closed under us also cancels its scope.
+                if (e is CancellationException && caller?.isActive == false) throw e
+                // A server that refuses the socket closes it at once, so our first send can fail before any frame is read:
+                // the close reason, not that send error, says what happened.
+                throw refusal(CLOSE_WAIT_MS) ?: e
+            }
+            throw refusal(CLOSE_WAIT_MS) ?: return@webSocket
         }
     }
+
+    private companion object { const val CLOSE_WAIT_MS = 1_000L }
 }
 
 /**
@@ -153,11 +203,12 @@ class RoomClient(
                         }
                     }
                 } catch (e: CancellationException) {
-                    throw e
+                    if (!isActive) throw e // stopped; anything else is the session ending under us, which is retried below
+                    say("socket cancelled: ${e.message}")
                 } catch (e: RoomRejectedException) {
                     // Not retried: the same seat would be refused again. The UI shows it once.
                     say("room refused the connection: ${e.code} ${e.message}")
-                    _state.update { it.copy(lastError = ErrorMessage(if (e.code == SEAT_TAKEN) "seat_taken" else "rejected", e.message.orEmpty())) }
+                    _state.update { it.copy(lastError = ErrorMessage(e.refusal.wire, e.message.orEmpty())) }
                     return@launch
                 } catch (e: Throwable) {
                     say("socket ended: ${e.javaClass.simpleName}: ${e.message}")

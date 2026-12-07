@@ -81,7 +81,9 @@ data class BotCardModel(
     val selectedChannelId: String? = null,
     /** The header's refresh action: host only. */
     val refreshVisible: Boolean = false,
-    /** The room code the bot is in when that is not this room ("Bot is in room X"); null otherwise. */
+    /** The bot follows another room (the server's `reason: "elsewhere"`): no controls here, only "Move here". Never shown as a code. */
+    val elsewhere: Boolean = false,
+    /** The code of that room, for logs only; null otherwise. */
     val elsewhereRoom: String? = null,
     /** The Start button is shown as "Move here" because the bot is in another room. */
     val moveHere: Boolean = false,
@@ -99,8 +101,10 @@ data class BotCardModel(
                 return BotCardModel(false, false, false, 100, false, controlsVisible = false, toggle = if (isHost) Toggle.Start else null, startEnabled = isHost)
             }
             val joinable = bot.channels.filter { it.joinable }
-            val elsewhere = bot.room?.takeIf { it.isNotBlank() && currentRoom != null && !it.equals(currentRoom, ignoreCase = true) }
-            val here = elsewhere == null
+            // The server says so (`reason`); comparing room codes is only for a server that does not.
+            val other = bot.room?.takeIf { bot.isElsewhere || (it.isNotBlank() && currentRoom != null && !it.equals(currentRoom, ignoreCase = true)) }
+            val isElsewhere = bot.isElsewhere || other != null
+            val here = !isElsewhere
             val current = (bot.channelName ?: bot.channels.firstOrNull { it.id == bot.channelId }?.name)
                 ?.takeIf { it.isNotBlank() && (bot.connected || bot.channelId != null) }
                 ?.let { name -> CurrentChannel(name, bot.channels.firstOrNull { it.id == bot.channelId }?.members) }
@@ -110,7 +114,7 @@ data class BotCardModel(
                 controlsVisible = isHost && here,
                 toggle = if (!isHost) null else if (bot.connected && here) Toggle.Stop else Toggle.Start,
                 currentChannel = if (here) current else null,
-                elsewhereRoom = elsewhere,
+                elsewhere = isElsewhere, elsewhereRoom = other,
                 moveHere = isHost && !here,
                 startEnabled = isHost && !(bot.connected && here),
                 pickerVisible = isHost && !(bot.connected && here) && bot.channels.isNotEmpty(),

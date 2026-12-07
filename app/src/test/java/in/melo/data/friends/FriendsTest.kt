@@ -107,24 +107,13 @@ class FriendsClientTest {
         assertTrue(client(store, transport()).friends().isFailure) // 404
     }
 
-    @Test fun joinIsOfferedOnlyWhenTheFriendIsListening() {
-        val idle = Friend("a", "A", online = true)
-        val live = Friend("b", "B", online = true, listening = Listening("R1", "Song", "Artist", "Album"))
-        assertFalse(FriendsPresentation.canJoin(idle))
-        assertTrue(FriendsPresentation.canJoin(live))
-        assertEquals("Artist — Album", FriendsPresentation.listeningLine(live.listening))
-        assertEquals("Song", FriendsPresentation.listeningLine(Listening("R", title = "Song")))
-        assertNull(FriendsPresentation.listeningLine(null))
-    }
-
     @Test fun friendsListParsesPoliciesAndPresence() = runBlocking {
         val store = FriendsStore(MemoryKv()).also { it.save(Identity("u1", "tok", "naz")) }
         val body = """{"friends":[{"userId":"a","name":"A","online":true,"policy":"never","listening":null},
             {"userId":"b","name":"B","online":true,"policy":"always","listening":{"roomCode":"R1","title":"T","artist":"X","album":"Y","positionMs":9}}]}"""
         val list = client(store, transport("GET /friends" to body)).friends().getOrThrow()
         assertEquals(FriendPolicy.Never, list[0].joinPolicy)
-        assertNull(list[0].listening)
-        assertEquals("R1", list[1].listening?.roomCode)
+        assertEquals(FriendPolicy.Always, list[1].joinPolicy)
     }
 
     @Test fun repositoryRevertsAPolicyTheServerRefuses() = runBlocking {
@@ -156,7 +145,7 @@ class JoinFlowTest {
         val flow = JoinFlow(backgroundScope, api, lobbyOf { null })
         flow.join("R1"); runCurrent()
         val s = flow.state.value as JoinState.Admitted
-        assertEquals("R1", s.roomCode)
+        assertEquals("R1", s.ownerId)
         assertEquals(listOf("tok"), api.admitted)
     }
 

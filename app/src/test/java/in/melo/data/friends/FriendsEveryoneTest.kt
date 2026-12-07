@@ -34,7 +34,7 @@ class FriendsEveryoneTest {
         {"userId":"me","name":"Naz","online":true,"policy":"ask"},
         {"userId":"a","name":"Ayu","online":true,"policy":"always","listening":{"roomCode":"R1","title":"Song","artist":"X","album":"Y"}},
         {"userId":"b","name":"Budi","online":false,"policy":"never","listening":null},
-        {"userId":"c","name":"Cici","online":true}]}"""
+        {"userId":"c","name":"Cici","online":true}],"room":{"policy":"ask","invited":[]}}"""
 
     private fun repo(t: FriendsTransport, store: FriendsStore = FriendsStore(MemoryKv()).also { it.save(Identity("me", "tok", "Naz")) }) =
         FriendsRepository(FriendsClient(store, t, "https://h.example") { "Naz" }) { store.identity?.let { Me(it.userId, it.name) } }
@@ -50,17 +50,17 @@ class FriendsEveryoneTest {
         assertEquals(listOf("GET /friends"), t.calls.map { "${it.first} ${it.second}" })
     }
 
-    @Test fun joinIsOfferedOnlyToSomeoneInARoomAndKnocksOnThatRoom() {
+    @Test fun joinIsOfferedByTheRoomsEntryAndWhoIsThere() {
         val (a, b, c) = RoomsOf.three()
-        assertTrue(FriendsPresentation.canJoin(a)); assertEquals("R1", FriendsPresentation.joinRoom(a))
-        assertFalse(FriendsPresentation.canJoin(b)); assertNull(FriendsPresentation.joinRoom(b))
-        assertFalse(FriendsPresentation.canJoin(c)); assertNull(FriendsPresentation.joinRoom(c))
+        assertTrue(FriendsPresentation.canJoin(a))
+        assertFalse(FriendsPresentation.canJoin(b)); assertFalse(FriendsPresentation.showsJoin(b))
+        assertFalse(FriendsPresentation.canJoin(c)); assertFalse(FriendsPresentation.showsJoin(c))
     }
 
     private object RoomsOf {
         fun three() = Triple(
-            Friend("a", "Ayu", true, "always", Listening("R1", "Song", "X", "Y")),
-            Friend("b", "Budi", false, "never", null),
+            Friend("a", "Ayu", true, "always", FriendRoom(entry = "open", members = 1)),
+            Friend("b", "Budi", false, "never", FriendRoom(entry = "closed")),
             Friend("c", "Cici", true),
         )
     }
@@ -106,9 +106,9 @@ class FriendsEveryoneTest {
         val gate = kotlinx.coroutines.CompletableDeferred<KnockResult?>()
         val flow = JoinFlow(backgroundScope, api, lobbyOf { gate.await() })
         val (a, _, _) = RoomsOf.three()
-        flow.join(FriendsPresentation.joinRoom(a)!!); runCurrent()
-        assertEquals(listOf("R1"), api.knocked)
-        assertEquals(JoinState.Waiting("R1"), flow.state.value) // the default (ask): the host is asked, and the banner shows there
+        flow.join(a.userId); runCurrent()
+        assertEquals(listOf("a"), api.knocked)
+        assertEquals(JoinState.Waiting("a"), flow.state.value) // the default (ask): the host is asked, and the banner shows there
         gate.complete(KnockResult(true, "t")); runCurrent()
         assertTrue(flow.state.value is JoinState.Admitted)
     }

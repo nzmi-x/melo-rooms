@@ -27,9 +27,9 @@ data class FriendsUiState(
     val errorDetail: String? = null,
     /** This device's own identity, for the empty state ("you are registered as ..."). */
     val me: Me? = null,
-    /** Who may walk into this listener's own room. */
-    val roomPolicy: RoomPolicy = RoomPolicy.Ask,
-    /** Friends this listener has invited to their private room (also what the server reports). */
+    /** Who may walk into this listener's own room, as the server holds it; null until the first answer (no guess is shown before). */
+    val roomPolicy: RoomPolicy? = null,
+    /** Friends this listener has invited to their room: exactly what the server last reported. */
     val invited: Set<String> = emptySet(),
     val actionError: String? = null,
 )
@@ -53,8 +53,9 @@ class FriendsRepository(
                 _state.update {
                     it.copy(
                         friends = FriendsPresentation.others(answer.friends, self?.userId), me = self, loaded = true, error = false, errorDetail = null,
+                        // Replaced, not merged: a revoke from another device must disappear here too.
                         roomPolicy = answer.room?.let { r -> RoomPolicy.fromWire(r.policy) } ?: it.roomPolicy,
-                        invited = it.invited + answer.room?.invited.orEmpty(),
+                        invited = answer.room?.invited?.toSet() ?: it.invited,
                     )
                 }
             }
@@ -75,10 +76,13 @@ class FriendsRepository(
             .onFailure { e -> _state.update { it.copy(roomPolicy = before, actionError = FriendsErrors.describe(e)) } }
     }
 
-    /** Invites [friendId] to the private room; they carry an "invited" marker once the server has it. */
+    /** Invites [friendId]; the marker is whatever the server then lists (this friend alone if it cannot be read back). */
     suspend fun invite(friendId: String) {
         api.invite(friendId)
-            .onSuccess { _state.update { it.copy(invited = it.invited + friendId, actionError = null) } }
+            .onSuccess {
+                val held = api.invites().getOrNull()
+                _state.update { it.copy(invited = held?.toSet() ?: (it.invited + friendId), actionError = null) }
+            }
             .onFailure { e -> _state.update { it.copy(actionError = FriendsErrors.describe(e)) } }
     }
 
@@ -98,9 +102,9 @@ sealed interface JoinState {
     data object Idle : JoinState
     data object Knocking : JoinState
     /** Asked the host; waiting for the answer. */
-    data class Waiting(val roomCode: String) : JoinState
+    data class Waiting(val ownerId: String) : JoinState
     /** [admitToken] is the grant the room socket presents (`admit=`) to be let in. */
-    data class Admitted(val roomCode: String, val snapshot: StateMessage, val admitToken: String? = null) : JoinState
+    data class Admitted(val ownerId: String, val snapshot: StateMessage, val admitToken: String? = null) : JoinState
     data object Denied : JoinState
     data object TimedOut : JoinState
     data class Failed(val message: String?) : JoinState
@@ -117,20 +121,20 @@ data class KnockResult(val admitted: Boolean, val token: String?)
 class JoinFlow(
     private val scope: CoroutineScope,
     private val api: FriendsApi,
-    private val openLobby: suspend (roomCode: String) -> KnockLobby,
+    private val openLobby: suspend (ownerId: String) -> KnockLobby,
     private val timeoutMs: Long = 60_000,
 ) {
     private val _state = MutableStateFlow<JoinState>(JoinState.Idle)
     val state: StateFlow<JoinState> = _state.asStateFlow()
     private var job: Job? = null
 
-    /** Knocks on [ownerId]'s room; [roomCode] (from the list, never shown) is what admission names when the room has one. */
-    fun join(ownerId: String, roomCode: String? = null) {
+    /** Knocks on [ownerId]'s room and, once admitted, takes the admission on the same owner: no room code is involved. */
+    fun join(ownerId: String) {
         job?.cancel()
         _state.value = JoinState.Knocking
         job = scope.launch {
             try {
-                _state.value = run(ownerId, roomCode ?: ownerId)
+                _state.value = run(ownerId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -147,20 +151,20 @@ class JoinFlow(
 
     fun dismiss() { if (_state.value !is JoinState.Waiting && _state.value !is JoinState.Knocking) _state.value = JoinState.Idle }
 
-    private suspend fun run(ownerId: String, code: String): JoinState {
+    private suspend fun run(ownerId: String): JoinState {
         // First the lobby, then the knock: an answer sent in between would have nobody to receive it.
-        val lobby = try { openLobby(code) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val lobby = try { openLobby(ownerId) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             return JoinState.Failed(e.message ?: "could not open the lobby")
         }
         try {
             val outcome = api.knock(ownerId).getOrElse { return JoinState.Failed(it.message) }
             return when (outcome) {
                 KnockOutcome.Denied -> JoinState.Denied
-                is KnockOutcome.Admitted -> admit(code, outcome.token)
+                is KnockOutcome.Admitted -> admit(ownerId, outcome.token)
                 KnockOutcome.Pending -> {
-                    _state.value = JoinState.Waiting(code)
+                    _state.value = JoinState.Waiting(ownerId)
                     val answer = withTimeoutOrNull(timeoutMs) { lobby.answer() } ?: return JoinState.TimedOut
-                    if (answer.admitted) admit(code, answer.token) else JoinState.Denied
+                    if (answer.admitted) admit(ownerId, answer.token) else JoinState.Denied
                 }
             }
         } finally {
@@ -168,8 +172,8 @@ class JoinFlow(
         }
     }
 
-    private suspend fun admit(code: String, token: String?): JoinState {
+    private suspend fun admit(ownerId: String, token: String?): JoinState {
         if (token == null) return JoinState.Failed("admitted without a token")
-        return api.admit(code, token).fold({ JoinState.Admitted(code, it, token) }, { JoinState.Failed(it.message) })
+        return api.admit(ownerId, token).fold({ JoinState.Admitted(ownerId, it, token) }, { JoinState.Failed(it.message) })
     }
 }
