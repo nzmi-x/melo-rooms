@@ -63,7 +63,7 @@ class RoomSocketTest {
             assertEquals("q:1", s.queue.single().key)
             assertEquals("naz", s.members.single().name)
             assertTrue(received.first().contains("\"hello\"") && received.first().contains("naz"))
-            assertTrue(queries.single().contains("room=ROOM") && queries.single().contains("client=id-1") && queries.single().contains("user=u-9") && queries.single().contains("token=tok-9"))
+            assertTrue(queries.single().contains("room=ROOM") && queries.single().contains("seat=id-1") && !queries.single().contains("client=") && queries.single().contains("user=u-9") && queries.single().contains("token=tok-9"))
         } finally {
             scope.cancel()
             server.stop(100, 500)

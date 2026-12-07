@@ -9,15 +9,14 @@
 package `in`.melo.data.rooms
 
 import android.content.Context
-import java.util.UUID
 
 /** What the listener keeps between launches: who they are to the server, the last room, and a nudge per room. */
 class RoomPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("melo_rooms", Context.MODE_PRIVATE)
 
-    /** Stable for the install, so a reconnect (or relaunch) is the same member. */
-    val clientId: String
-        get() = prefs.getString("clientId", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("clientId", it).apply() }
+    /** The seat the server issued for [room]; presenting it again is how a reconnect or relaunch is the same member. */
+    fun seat(room: String): String? = prefs.getString("seat.${room.uppercase()}", null)?.takeIf { it.isNotBlank() }
+    fun setSeat(room: String, seat: String) { prefs.edit().putString("seat.${room.uppercase()}", seat).apply() }
 
     /** The name the listener typed in, or empty. Never the device's name. */
     var displayName: String

@@ -31,7 +31,7 @@ object RoomQueueView {
         artist = track.artist.orEmpty(),
         album = track.album.orEmpty(),
         albumArtUriString = track.cover,
-        duration = track.durationMs,
+        duration = track.durationMs ?: 0L,
     )
 
     /**

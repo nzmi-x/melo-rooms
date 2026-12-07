@@ -32,7 +32,8 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 @Serializable
 data class TrackRef(
     val key: String,
-    val durationMs: Long,
+    /** Null when the source does not state a length; progress maths reads that as 0, and the frame is never dropped for it. */
+    val durationMs: Long? = null,
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
@@ -91,6 +92,8 @@ data class StateMessage(
     val hostId: String? = null,
     val members: List<Member> = emptyList(),
     val you: String? = null,
+    /** The server-issued seat of this member in the room; sent back as `seat=` on reconnect. */
+    val seat: String? = null,
     /** The room's own name, when the server has one. */
     val name: String? = null,
     val bot: BotState? = null,
@@ -103,7 +106,11 @@ data class TrackMessage(val track: TrackRef, val index: Int, val at: Long) : Ser
 data class TimelineMessage(val playing: Boolean, val positionMs: Long, val at: Long) : ServerMessage
 
 @Serializable @SerialName("queue")
-data class QueueMessage(val queue: List<TrackRef> = emptyList()) : ServerMessage
+data class QueueMessage(
+    val queue: List<TrackRef> = emptyList(),
+    /** The current index after the change, as the server computed it (null only from a server that predates it). */
+    val index: Int? = null,
+) : ServerMessage
 
 @Serializable @SerialName("pong")
 data class PongMessage(

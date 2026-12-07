@@ -202,4 +202,21 @@ class RoomPlaybackEngineTest {
         advanceTimeBy(2_500); runCurrent()
         assertEquals(listOf("qobuz:1", "qobuz:2"), guest.engine.ui.value.queue.map { it.key })
     }
+
+    @Test fun aRemoveBelowTheCurrentIndexKeepsTheLoadedTrack() = runTest {
+        val server = server()
+        val host = peer(server, "host"); val guest = peer(server, "guest")
+        runCurrent()
+        val t3 = TrackRef("qobuz:3", 200_000, title = "Three", artist = "A")
+        host.engine.transport(QueueAdd(listOf(t1, t2, t3))); host.engine.transport(Play(1))
+        advanceTimeBy(3_000); runCurrent()
+        assertEquals("addon:origin:qobuz:2", guest.player.mediaId)
+        host.engine.transport(QueueRemove(0))
+        advanceTimeBy(3_000); runCurrent()
+        // The server moved the index to 0 with the queue; the track that was playing is still the one loaded, once.
+        assertEquals(0, guest.client.state.value.index)
+        assertEquals(listOf("addon:origin:qobuz:2"), guest.player.loads)
+        assertEquals(listOf("addon:origin:qobuz:2"), host.player.loads)
+        assertEquals("addon:origin:qobuz:2", guest.player.mediaId)
+    }
 }

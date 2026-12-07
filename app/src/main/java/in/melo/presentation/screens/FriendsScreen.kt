@@ -80,7 +80,7 @@ fun ColumnScope.FriendsContent(ensureName: (proceed: () -> Unit) -> Unit, onJoin
     LaunchedEffect(join) {
         when (val s = join) {
             is JoinState.Admitted -> {
-                RoomSessionHost.join(context, s.roomCode)
+                RoomSessionHost.join(context, s.roomCode, s.admitToken)
                 wired.join.dismiss()
                 onJoined()
             }

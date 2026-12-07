@@ -65,7 +65,7 @@ class RoomMirrorTest {
 
     private class Peer(val client: RoomClient, val engine: RoomPlaybackEngine, val player: AppPlayer, val sent: MutableList<ClientMessage>)
 
-    private val resolver = RoomTrackResolver { t -> ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs) }
+    private val resolver = RoomTrackResolver { t -> ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs ?: 0L) }
 
     private fun TestScope.peer(server: FakeSessionServer, name: String, startWith: List<LocalEvent> = emptyList(), matcher: RoomKeyMatcher = RoomKeyMatcher { null }): Peer {
         val sent = mutableListOf<ClientMessage>()
@@ -301,7 +301,7 @@ class RoomMirrorStatsTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class RoomKeyMatchTest {
     private val yt = LocalTrack("ytm://track/aaa", "There She Goes", "The La's", durationMs = 160_000)
-    private val resolver = RoomTrackResolver { t -> if (t.key.startsWith("ytm:")) null else ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs) }
+    private val resolver = RoomTrackResolver { t -> if (t.key.startsWith("ytm:")) null else ResolvedTrack("addon:origin:${t.key}", t.title.orEmpty(), t.artist.orEmpty(), durationMs = t.durationMs ?: 0L) }
 
     private class Peer(val client: RoomClient, val engine: RoomPlaybackEngine, val player: AppPlayer, val sent: MutableList<ClientMessage>)
 

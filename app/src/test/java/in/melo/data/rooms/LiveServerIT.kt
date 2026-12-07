@@ -52,12 +52,11 @@ class LiveServerIT {
         val frames = CopyOnWriteArrayList<String>()
         val decoded = CopyOnWriteArrayList<ServerMessage>()
         val name = "it-" + UUID.randomUUID().toString().take(6)
-        val clientId = UUID.randomUUID().toString()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val code = RoomEndpoint.create(base).getOrThrow()
             println("[live] created room $code")
-            val client = RoomClient(scope, RoomEndpoint.wsBase(base), code, name, clientId, Logging(frames))
+            val client = RoomClient(scope, RoomEndpoint.wsBase(base), code, name, null, Logging(frames))
             scope.launch(start = CoroutineStart.UNDISPATCHED) { client.events.collect { decoded += it } }
             client.start()
 

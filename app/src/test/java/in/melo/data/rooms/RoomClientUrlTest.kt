@@ -27,7 +27,7 @@ class RoomClientUrlTest {
 
     @Test fun identityAddsUserAndTokenTogether() = runTest {
         val url = client(noop, backgroundScope, "u-1", "abcdef0123").url()
-        assertEquals("wss://h.example/ws?room=ABC&name=naz&client=c1&user=u-1&token=abcdef0123", url)
+        assertEquals("wss://h.example/ws?room=ABC&name=naz&seat=c1&user=u-1&token=abcdef0123", url)
     }
 
     @Test fun noIdentityMeansNeitherUserNorToken() = runTest {

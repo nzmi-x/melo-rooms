@@ -65,7 +65,8 @@ sealed interface JoinState {
     data object Knocking : JoinState
     /** Asked the host; waiting for the answer. */
     data class Waiting(val roomCode: String) : JoinState
-    data class Admitted(val roomCode: String, val snapshot: StateMessage) : JoinState
+    /** [admitToken] is the grant the room socket presents (`admit=`) to be let in. */
+    data class Admitted(val roomCode: String, val snapshot: StateMessage, val admitToken: String? = null) : JoinState
     data object Denied : JoinState
     data object TimedOut : JoinState
     data class Failed(val message: String?) : JoinState
@@ -75,13 +76,14 @@ sealed interface JoinState {
 data class KnockResult(val admitted: Boolean, val token: String?)
 
 /**
- * The joiner's side of a friend's room: knock, and on `pending` wait up to [timeoutMs] for
- * the host. [awaitResult] reports the host's answer (the room socket's knockResult).
+ * The joiner's side of a friend's room: open the lobby socket, knock, and on `pending` wait up
+ * to [timeoutMs] for the host's answer on that socket. [openLobby] returns once the socket is
+ * open, so the answer cannot be sent before anyone is listening.
  */
 class JoinFlow(
     private val scope: CoroutineScope,
     private val api: FriendsApi,
-    private val awaitResult: suspend (roomCode: String) -> KnockResult?,
+    private val openLobby: suspend (roomCode: String) -> KnockLobby,
     private val timeoutMs: Long = 60_000,
 ) {
     private val _state = MutableStateFlow<JoinState>(JoinState.Idle)
@@ -111,20 +113,28 @@ class JoinFlow(
     fun dismiss() { if (_state.value !is JoinState.Waiting && _state.value !is JoinState.Knocking) _state.value = JoinState.Idle }
 
     private suspend fun run(code: String): JoinState {
-        val outcome = api.knock(code).getOrElse { return JoinState.Failed(it.message) }
-        return when (outcome) {
-            KnockOutcome.Denied -> JoinState.Denied
-            is KnockOutcome.Admitted -> admit(code, outcome.token)
-            KnockOutcome.Pending -> {
-                _state.value = JoinState.Waiting(code)
-                val answer = withTimeoutOrNull(timeoutMs) { awaitResult(code) } ?: return JoinState.TimedOut
-                if (answer.admitted) admit(code, answer.token) else JoinState.Denied
+        // First the lobby, then the knock: an answer sent in between would have nobody to receive it.
+        val lobby = try { openLobby(code) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            return JoinState.Failed(e.message ?: "could not open the lobby")
+        }
+        try {
+            val outcome = api.knock(code).getOrElse { return JoinState.Failed(it.message) }
+            return when (outcome) {
+                KnockOutcome.Denied -> JoinState.Denied
+                is KnockOutcome.Admitted -> admit(code, outcome.token)
+                KnockOutcome.Pending -> {
+                    _state.value = JoinState.Waiting(code)
+                    val answer = withTimeoutOrNull(timeoutMs) { lobby.answer() } ?: return JoinState.TimedOut
+                    if (answer.admitted) admit(code, answer.token) else JoinState.Denied
+                }
             }
+        } finally {
+            lobby.close()
         }
     }
 
     private suspend fun admit(code: String, token: String?): JoinState {
         if (token == null) return JoinState.Failed("admitted without a token")
-        return api.admit(code, token).fold({ JoinState.Admitted(code, it) }, { JoinState.Failed(it.message) })
+        return api.admit(code, token).fold({ JoinState.Admitted(code, it, token) }, { JoinState.Failed(it.message) })
     }
 }

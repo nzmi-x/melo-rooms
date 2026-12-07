@@ -39,13 +39,24 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
 
     val memberCount: Int get() = members.size
 
+    /** Every address dialled, in order. */
+    val urls = mutableListOf<String>()
+    private var seatCounter = 0
+    private fun assertNoClientIdentity(params: Map<String, String>) {
+        check("client" !in params) { "client= is no identity proof and must not be sent" }
+    }
+
     private fun position(): Long = if (playing) positionMs + (now() - at) else positionMs
 
     val connector = RoomConnector { url, block ->
         val params = URI(url).rawQuery.split('&').associate {
             it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
         }
-        val id = params.getValue("client")
+        assertNoClientIdentity(params)
+        // The server issues seats: a presented one is that member's again (and refused while it is live), a missing one is new.
+        val id = params["seat"]?.takeIf { it.isNotBlank() } ?: "seat-${++seatCounter}"
+        if (members.containsKey(id)) throw RoomRejectedException(RoomClient.SEAT_TAKEN, "seat taken")
+        urls += url
         val out = Channel<String>(Channel.UNLIMITED)
         members[id] = Member(id, params["name"].orEmpty(), out)
         try {
@@ -66,7 +77,7 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
 
     private fun stateFor(id: String) = StateMessage(
         queue = queue.toList(), index = index, playing = playing, positionMs = positionMs, at = at,
-        serverTime = now(), hostId = hostId, members = members.values.map { Member(it.id, it.name) }, you = id, name = roomName, bot = bot,
+        serverTime = now(), hostId = hostId, members = members.values.map { Member(it.id, it.name) }, you = id, seat = id, name = roomName, bot = bot,
     )
 
     private fun Member(id: String, name: String) = `in`.melo.data.rooms.Member(id, name)
@@ -91,9 +102,13 @@ class FakeSessionServer(private val now: () -> Long, private val roomName: Strin
             ClaimHost -> if (hostId == null) { hostId = id; broadcastState() }
             is QueueAdd -> hostOnly {
                 if (message.tracks.any { rejectKey(it.key) }) me.out.trySend(encode(ErrorMessage("invalid_track", "String should match pattern ^[a-z0-9_-]+:.+$")))
-                else { queue += message.tracks; broadcast(QueueMessage(queue.toList())) }
+                else { queue += message.tracks; broadcast(QueueMessage(queue.toList(), index)) }
             }
-            is QueueRemove -> hostOnly { queue.removeAt(message.index); broadcast(QueueMessage(queue.toList())) }
+            is QueueRemove -> hostOnly {
+                queue.removeAt(message.index)
+                if (message.index < index) index--
+                broadcast(QueueMessage(queue.toList(), index))
+            }
             is Play -> hostOnly { startTrack(message.index) }
             Skip -> hostOnly { if (index + 1 < queue.size) startTrack(index + 1) }
             Pause -> hostOnly { positionMs = position(); playing = false; at = now(); broadcast(TimelineMessage(false, positionMs, at)) }

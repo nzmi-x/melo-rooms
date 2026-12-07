@@ -33,7 +33,7 @@ class AddonRoomTrackResolver(context: Context) : RoomTrackResolver {
         val target = AddonMatcher.Target(
             title = title,
             artist = track.artist.orEmpty(),
-            durationSec = (track.durationMs / 1000).toInt().takeIf { it > 0 },
+            durationSec = ((track.durationMs ?: 0L) / 1000).toInt().takeIf { it > 0 },
             album = track.album?.ifBlank { null },
         )
         val found = AddonResolver.directStream(track.key, target) ?: return null
@@ -46,6 +46,6 @@ class AddonRoomTrackResolver(context: Context) : RoomTrackResolver {
         artist = track.artist.orEmpty(),
         album = track.album.orEmpty(),
         coverUrl = track.cover,
-        durationMs = track.durationMs,
+        durationMs = track.durationMs ?: 0L,
     )
 }

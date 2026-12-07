@@ -153,7 +153,7 @@ class JoinFlowTest {
 
     @Test fun admittedKnockAdmitsWithTheTokenAndOpensTheRoom() = runTest {
         val api = FakeApi(KnockOutcome.Admitted("tok"))
-        val flow = JoinFlow(backgroundScope, api, { null })
+        val flow = JoinFlow(backgroundScope, api, lobbyOf { null })
         flow.join("R1"); runCurrent()
         val s = flow.state.value as JoinState.Admitted
         assertEquals("R1", s.roomCode)
@@ -163,7 +163,7 @@ class JoinFlowTest {
     @Test fun pendingWaitsThenAdmitsWhenTheHostAllows() = runTest {
         val api = FakeApi(KnockOutcome.Pending)
         val gate = kotlinx.coroutines.CompletableDeferred<KnockResult?>()
-        val flow = JoinFlow(backgroundScope, api, { gate.await() })
+        val flow = JoinFlow(backgroundScope, api, lobbyOf { gate.await() })
         flow.join("R1"); runCurrent()
         assertEquals(JoinState.Waiting("R1"), flow.state.value)
         gate.complete(KnockResult(true, "tok2")); runCurrent()
@@ -172,19 +172,19 @@ class JoinFlowTest {
     }
 
     @Test fun deniedKnockShowsDenied() = runTest {
-        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Denied), { null })
+        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Denied), lobbyOf { null })
         flow.join("R1"); runCurrent()
         assertEquals(JoinState.Denied, flow.state.value)
     }
 
     @Test fun hostDenyingWhilePendingShowsDenied() = runTest {
-        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), { KnockResult(false, null) })
+        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), lobbyOf { KnockResult(false, null) })
         flow.join("R1"); runCurrent()
         assertEquals(JoinState.Denied, flow.state.value)
     }
 
     @Test fun pendingTimesOutAfterSixtySeconds() = runTest {
-        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), { kotlinx.coroutines.awaitCancellation() })
+        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), lobbyOf { kotlinx.coroutines.awaitCancellation() })
         flow.join("R1"); runCurrent()
         advanceTimeBy(59_000); runCurrent()
         assertEquals(JoinState.Waiting("R1"), flow.state.value)
@@ -193,14 +193,14 @@ class JoinFlowTest {
     }
 
     @Test fun cancelWhileWaitingReturnsToIdle() = runTest {
-        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), { kotlinx.coroutines.awaitCancellation() })
+        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Pending), lobbyOf { kotlinx.coroutines.awaitCancellation() })
         flow.join("R1"); runCurrent()
         flow.cancel(); runCurrent()
         assertEquals(JoinState.Idle, flow.state.value)
     }
 
     @Test fun admitFailureIsAFailureNotACrash() = runTest {
-        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Admitted("t"), admitFails = true), { null })
+        val flow = JoinFlow(backgroundScope, FakeApi(KnockOutcome.Admitted("t"), admitFails = true), lobbyOf { null })
         flow.join("R1"); runCurrent()
         assertTrue(flow.state.value is JoinState.Failed)
     }

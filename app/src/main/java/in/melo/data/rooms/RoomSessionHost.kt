@@ -64,7 +64,7 @@ object RoomSessionHost {
     private var mirror: Job? = null
 
     /** Joins [code] under the listener's account or saved name; does nothing until a name exists (the screen asks for one). */
-    fun join(context: Context, code: String) {
+    fun join(context: Context, code: String, admitToken: String? = null) {
         val room = code.trim().uppercase()
         val app = context.applicationContext
         val name = RoomIdentity.current(app) ?: return
@@ -78,8 +78,9 @@ object RoomSessionHost {
         player = roomPlayer
         val identity = `in`.melo.data.friends.FriendsStore.get(app).identity
         val client = RoomClient(
-            ioScope, RoomEndpoint.wsBase(), room, name, prefs.clientId,
+            ioScope, RoomEndpoint.wsBase(), room, name, prefs.seat(room),
             userId = identity?.userId, deviceToken = identity?.deviceToken,
+            admit = admitToken, onSeat = { prefs.setSeat(room, it) },
         )
         val created = RoomPlaybackEngine(
             scope, client, roomPlayer ?: NoPlayer, AddonRoomTrackResolver(app),

@@ -17,6 +17,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
-import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One open socket, whatever carries it. */
 interface RoomSession {
@@ -43,6 +44,9 @@ fun interface RoomConnector {
     suspend fun connect(url: String, block: suspend (RoomSession) -> Unit)
 }
 
+/** The server closed the socket for a reason a retry cannot fix (for example [RoomClient.SEAT_TAKEN]). */
+class RoomRejectedException(val code: Int, message: String) : Exception(message)
+
 class KtorRoomConnector(private val http: HttpClient = HttpClient(OkHttp) { install(WebSockets) }) : RoomConnector {
     override suspend fun connect(url: String, block: suspend (RoomSession) -> Unit) {
         http.webSocket(urlString = url) {
@@ -52,6 +56,8 @@ class KtorRoomConnector(private val http: HttpClient = HttpClient(OkHttp) { inst
                     for (frame in incoming) if (frame is Frame.Text) onText(frame.readText())
                 }
             })
+            val reason = runCatching { closeReason.await() }.getOrNull()
+            if (reason != null && reason.code.toInt() == RoomClient.SEAT_TAKEN) throw RoomRejectedException(reason.code.toInt(), reason.message.ifBlank { "seat taken" })
         }
     }
 }
@@ -66,14 +72,18 @@ class RoomClient(
     private val baseUrl: String,
     val room: String,
     private val name: String,
-    /** Stable across reconnects (and ideally launches): it is how the server knows this member. */
-    val clientId: String = newClientId(),
+    /** The seat the server issued for this room (saved between launches); null on a first join. It is the only identity claim sent. */
+    seat: String? = null,
     private val connector: RoomConnector = KtorRoomConnector(),
     private val clock: () -> Long = System::currentTimeMillis,
     /** The friends identity, sent as `user=` so the server can apply join policy. */
     private val userId: String? = null,
     /** The proof for [userId] (the friends identity's device token); without it no `user` is sent at all. */
     private val deviceToken: String? = null,
+    /** The one-time grant from an admitted knock; sent as `admit=` until a connection opens with it. */
+    admit: String? = null,
+    /** Called with each seat the server issues, so it can be kept for the next launch. */
+    private val onSeat: (String) -> Unit = {},
     /** Where refused frames and dropped sockets are reported; the default is the Android log. */
     log: (String) -> Unit = { runCatching { android.util.Log.w("RoomClient", it) } },
 ) {
@@ -93,7 +103,12 @@ class RoomClient(
     val botFailures: SharedFlow<BotFailure> = _botFailures.asSharedFlow()
 
     @Volatile private var botCommandAt: Long? = null
-    @Volatile private var session: RoomSession? = null
+    @Volatile private var outbox: Channel<ClientMessage>? = null
+    @Volatile private var seat: String? = seat
+    @Volatile private var admit: String? = admit
+    private val dropped = AtomicInteger()
+    /** Sends refused because the outgoing queue was full. */
+    val droppedSends: Int get() = dropped.get()
     private var job: Job? = null
 
     /**
@@ -103,7 +118,9 @@ class RoomClient(
     fun url(): String {
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         val identity = if (!userId.isNullOrBlank() && !deviceToken.isNullOrBlank()) "&user=${enc(userId)}&token=${enc(deviceToken)}" else ""
-        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}&client=${enc(clientId)}$identity"
+        val seatPart = seat?.takeIf { it.isNotBlank() }?.let { "&seat=${enc(it)}" }.orEmpty()
+        val admitPart = admit?.takeIf { it.isNotBlank() }?.let { "&admit=${enc(it)}" }.orEmpty()
+        return "${baseUrl.trimEnd('/')}/ws?room=${enc(room)}&name=${enc(name)}$seatPart$admitPart$identity"
     }
 
     fun start() {
@@ -114,7 +131,9 @@ class RoomClient(
                 try {
                     connector.connect(url()) { s ->
                         attempt = 0
-                        session = s
+                        admit = null // a grant is for one entry; reconnects present the seat
+                        val box = Channel<ClientMessage>(OUTBOX_CAPACITY)
+                        outbox = box
                         _state.update { it.copy(connected = true) }
                         // Everything below happens because the socket opened, in this client's own scope.
                         s.send(RoomJson.encode(Hello(name)))
@@ -122,19 +141,26 @@ class RoomClient(
                         val keepAlive = launch {
                             while (isActive) { delay(PING_INTERVAL_MS); ping(s) }
                         }
+                        // The one writer: commands leave in the order they were sent.
+                        val writer = launch { for (m in box) runCatching { s.send(RoomJson.encode(m)) } }
                         try {
                             s.receive { text -> handle(text, s) }
                         } finally {
-                            keepAlive.cancel()
+                            keepAlive.cancel(); writer.cancel(); box.close()
                         }
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: RoomRejectedException) {
+                    // Not retried: the same seat would be refused again. The UI shows it once.
+                    say("room refused the connection: ${e.code} ${e.message}")
+                    _state.update { it.copy(lastError = ErrorMessage(if (e.code == SEAT_TAKEN) "seat_taken" else "rejected", e.message.orEmpty())) }
+                    return@launch
                 } catch (e: Throwable) {
                     say("socket ended: ${e.javaClass.simpleName}: ${e.message}")
                     // Retried below; the UI sees connected = false.
                 } finally {
-                    session = null
+                    outbox = null
                     _state.update { it.copy(connected = false) }
                 }
                 delay(backoffMs(attempt++))
@@ -147,16 +173,19 @@ class RoomClient(
         job = null
     }
 
-    /** Fire and forget; false when there is no open socket (commands are not queued across outages). */
+    /**
+     * Queues [message] behind earlier ones and returns at once; true means "enqueued", not "delivered".
+     * False when there is no open socket (commands are not kept across outages) or the queue is full (counted in [droppedSends]).
+     */
     fun send(message: ClientMessage): Boolean {
-        val s = session ?: return false
+        val box = outbox ?: return false
+        if (box.trySend(message).isFailure) { dropped.incrementAndGet(); say("send queue full, dropped ${message::class.simpleName}"); return false }
         if (message is BotStart || message is BotRefresh || message is BotStop || message is BotVolume || message is BotMute) botCommandAt = clock()
         if (message is BotRefresh) {
             // Spinner until the next state, but never forever if the bot does not answer.
             _state.update { it.copy(botRefreshing = true) }
             scope.launch { delay(REFRESH_TIMEOUT_MS); _state.update { it.copy(botRefreshing = false) } }
         }
-        scope.launch { runCatching { s.send(RoomJson.encode(message)) } }
         return true
     }
 
@@ -174,6 +203,7 @@ class RoomClient(
             is StateMessage -> {
                 // A first clock estimate before any pong; pongs replace it.
                 if (m.serverTime > 0) clockOffset.seed(m.serverTime, clock())
+                m.seat?.takeIf { it.isNotBlank() }?.let { if (it != seat) { seat = it; onSeat(it) } }
                 _state.update {
                 it.copy(
                     queue = m.queue, index = m.index, playing = m.playing, positionMs = m.positionMs,
@@ -187,7 +217,8 @@ class RoomClient(
                 it.copy(queue = queue, index = m.index, playing = true, positionMs = 0, at = m.at)
             }
             is TimelineMessage -> _state.update { it.copy(playing = m.playing, positionMs = m.positionMs, at = m.at) }
-            is QueueMessage -> _state.update { it.copy(queue = m.queue, index = it.index.coerceAtMost(m.queue.lastIndex)) }
+            // The index is the server's; only a server that omits it gets the old clamp.
+            is QueueMessage -> _state.update { it.copy(queue = m.queue, index = m.index ?: it.index.coerceAtMost(m.queue.lastIndex)) }
             is PongMessage -> {
                 clockOffset.addSample(m.t0.toLong(), m.serverTime, clock())
                 if (clockOffset.sampleCount < ClockOffset.WINDOW) ping(s)
@@ -206,13 +237,14 @@ class RoomClient(
         /** The cadence of the keep-alive ping that also keeps refining the clock. */
         const val PING_INTERVAL_MS = 5_000L
         const val REFRESH_TIMEOUT_MS = 10_000L
+        const val OUTBOX_CAPACITY = 64
+        /** The close code the server uses for "this seat is already connected". */
+        const val SEAT_TAKEN = 4403
 
         private val TOKEN = Regex("""([?&](?:token|key)=)[^&\s"']*""")
 
         /** [text] with the value of any `token=` / `key=` query parameter replaced. */
         fun redact(text: String): String = TOKEN.replace(text) { it.groupValues[1] + "***" }
-
-        fun newClientId(): String = UUID.randomUUID().toString()
 
         /** 1 s, 2 s, 4 s ... capped at 30 s. */
         fun backoffMs(attempt: Int): Long = (1000L shl attempt.coerceIn(0, 5)).coerceAtMost(30_000L)

@@ -104,7 +104,7 @@ class FriendsEveryoneTest {
     @Test fun tappingJoinStillKnocksThroughTheSameJoinFlow() = runTest {
         val api = KnockApi()
         val gate = kotlinx.coroutines.CompletableDeferred<KnockResult?>()
-        val flow = JoinFlow(backgroundScope, api, { gate.await() })
+        val flow = JoinFlow(backgroundScope, api, lobbyOf { gate.await() })
         val (a, _, _) = RoomsOf.three()
         flow.join(FriendsPresentation.joinRoom(a)!!); runCurrent()
         assertEquals(listOf("R1"), api.knocked)

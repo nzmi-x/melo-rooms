@@ -36,14 +36,14 @@ class RoomClientTest {
         }
     }
 
-    @Test fun reconnectKeepsTheSameClientId() = runTest {
+    @Test fun reconnectKeepsTheSameSeat() = runTest {
         val connector = FakeConnector(failures = 2)
-        val client = RoomClient(backgroundScope, "wss://h.example", "ABC", "naz", clientId = "client-1", connector = connector)
+        val client = RoomClient(backgroundScope, "wss://h.example", "ABC", "naz", seat = "client-1", connector = connector)
         client.start()
         advanceTimeBy(10_000); runCurrent()
         assertTrue(connector.urls.size >= 3)
-        assertEquals(1, connector.urls.map { it.substringAfter("client=") }.toSet().size)
-        assertTrue(connector.urls.all { it == "wss://h.example/ws?room=ABC&name=naz&client=client-1" })
+        assertEquals(1, connector.urls.map { it.substringAfter("seat=") }.toSet().size)
+        assertTrue(connector.urls.all { it == "wss://h.example/ws?room=ABC&name=naz&seat=client-1" })
     }
 
     @Test fun backoffIsExponentialAndCapped() {
@@ -58,7 +58,7 @@ class RoomClientTest {
             """{"type":"timeline","playing":false,"positionMs":77,"at":12}""",
         )
         val connector = FakeConnector(failures = 0, frames = frames)
-        val client = RoomClient(backgroundScope, "wss://h.example", "ABC", "naz", clientId = "client-1", connector = connector)
+        val client = RoomClient(backgroundScope, "wss://h.example", "ABC", "naz", seat = "client-1", connector = connector)
         client.start(); runCurrent()
         assertEquals("""{"type":"hello","name":"naz"}""", connector.sent.first())
         val s = client.state.value
