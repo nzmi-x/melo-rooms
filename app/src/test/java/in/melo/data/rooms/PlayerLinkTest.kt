@@ -9,6 +9,7 @@
 package `in`.melo.data.rooms
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -65,6 +66,32 @@ class PlayerLinkTest {
         // and the other way round
         assertNotNull(s.fromListener(LocalEvent.Seeked(10_000), 4000))
         assertTrue(s.poll(snap(b, play = false, pos = 10_000), 5000).isEmpty())
+    }
+
+    @Test fun theFirstSnapshotIsAnnouncedByThePumpNotDropped() = runTest {
+        val got = mutableListOf<LocalEvent>()
+        val job = backgroundScope.launch { PlayerEventSource().pump({ snap(a, pos = 90_000) }, { testScheduler.currentTime }) { got += it } }
+        runCurrent()
+        assertEquals(listOf<LocalEvent>(LocalEvent.ItemStarted(a, 90_000), LocalEvent.Playing(true), LocalEvent.QueueChanged(listOf(a), a.mediaId)), got)
+        got.clear()
+        advanceTimeBy(1_001); runCurrent() // a second identical poll (position moved on by a second of playing)
+        assertTrue(got.isEmpty())
+        job.cancel()
+    }
+
+    @Test fun noCurrentItemMeansNoItemStartedFromThePump() = runTest {
+        val got = mutableListOf<LocalEvent>()
+        val job = backgroundScope.launch { PlayerEventSource().pump({ snap(null, play = false, queue = emptyList()) }, { testScheduler.currentTime }) { got += it } }
+        runCurrent(); advanceTimeBy(3_000); runCurrent()
+        assertTrue(got.none { it is LocalEvent.ItemStarted })
+        job.cancel()
+    }
+
+    @Test fun theSameItemRestartedFromTheStartIsASeekNotANewItem() {
+        val s = PlayerEventSource()
+        s.poll(snap(a, pos = 100_000), 0)
+        val out = s.poll(snap(a, pos = 0), 1000)
+        assertEquals(listOf<LocalEvent>(LocalEvent.Seeked(0)), out)
     }
 
     @Test fun noCurrentItemMeansNoEventsAndALaterItemIsAStart() {

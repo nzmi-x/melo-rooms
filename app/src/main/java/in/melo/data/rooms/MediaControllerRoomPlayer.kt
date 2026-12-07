@@ -131,11 +131,7 @@ class MediaControllerRoomPlayer(context: Context) : RoomMediaPlayer, AutoCloseab
             }
             c.addListener(listener)
             try {
-                source.poll(snapshot(c), System.currentTimeMillis()) // first sight: what is already playing is not "started"
-                while (true) {
-                    delay(PlayerEventSource.POLL_INTERVAL_MS)
-                    source.poll(snapshot(c), System.currentTimeMillis()).forEach { trySend(it) }
-                }
+                source.pump({ snapshot(c) }, System::currentTimeMillis) { trySend(it) }
             } finally {
                 c.removeListener(listener)
             }

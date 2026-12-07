@@ -121,6 +121,30 @@ class RoomMirrorTest {
         assertEquals(listOf(ytm1.mediaId), host.client.state.value.queue.map { it.key })
     }
 
+    @Test fun adoptingATrackPartWayInSendsAddPlayThenSeekInThatOrder() = runTest {
+        val server = server()
+        val host = peer(server, "host", startWith = listOf(LocalEvent.ItemStarted(ytm1, 90_000), LocalEvent.Playing(true)))
+        settle()
+        assertEquals(listOf("QueueAdd", "Play", "Seek"), host.types())
+        assertEquals(Seek(90_000), host.sent[2])
+    }
+
+    @Test fun adoptingNearTheStartSendsNoSeek() = runTest {
+        val server = server()
+        val host = peer(server, "host", startWith = listOf(LocalEvent.ItemStarted(ytm1, 300), LocalEvent.Playing(true)))
+        settle()
+        assertEquals(listOf("QueueAdd", "Play"), host.types())
+    }
+
+    @Test fun firstSightAndTheStateTimeAdoptionTogetherSendOneAddOnePlayOneSeek() = runTest {
+        val server = server()
+        val host = peer(server, "host", startWith = listOf(LocalEvent.ItemStarted(ytm1, 90_000), LocalEvent.Playing(true)))
+        settle(5_000)
+        assertEquals(1, host.sent.count { it is QueueAdd })
+        assertEquals(1, host.sent.count { it is Play })
+        assertEquals(1, host.sent.count { it is Seek })
+    }
+
     @Test fun bothPathsTogetherSendExactlyOneAddAndOnePlay() = runTest {
         val server = server(); val host = peer(server, "host"); runCurrent()
         host.player.bus.tryEmit(LocalEvent.ItemStarted(ytm1)); host.player.bus.tryEmit(LocalEvent.Playing(true)); settle()

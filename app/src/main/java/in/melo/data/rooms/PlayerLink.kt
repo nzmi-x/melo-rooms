@@ -132,7 +132,7 @@ class PlayerEventSource {
         val id = s.track?.mediaId
         if (id != null && id != mediaId) {
             mediaId = id; pos = s.positionMs; posAt = now; posKnown = true
-            out += LocalEvent.ItemStarted(s.track)
+            out += LocalEvent.ItemStarted(s.track, s.positionMs)
         } else if (id != null) {
             if (posKnown && abs(s.positionMs - expected(now)) > POLL_SEEK_JUMP_MS) out += LocalEvent.Seeked(s.positionMs)
             pos = s.positionMs; posAt = now; posKnown = true
@@ -153,6 +153,18 @@ class PlayerEventSource {
         const val POLL_SEEK_JUMP_MS = 1_500L
         const val LISTENER_SEEK_SLACK_MS = 300L
         const val POLL_INTERVAL_MS = 1_000L
+    }
+}
+
+/**
+ * Polls the player forever: the first snapshot is announced (what already plays is the room's
+ * start, so its events are emitted, never dropped), then one diff per [PlayerEventSource.POLL_INTERVAL_MS].
+ */
+suspend fun PlayerEventSource.pump(snapshot: () -> PlayerSnapshot, now: () -> Long, emit: (LocalEvent) -> Unit): Nothing {
+    poll(snapshot(), now()).forEach(emit)
+    while (true) {
+        delay(PlayerEventSource.POLL_INTERVAL_MS)
+        poll(snapshot(), now()).forEach(emit)
     }
 }
 

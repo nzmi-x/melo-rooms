@@ -40,7 +40,7 @@ data class LocalTrack(
 /** What happened in the app-wide player, wherever it was started from. */
 sealed interface LocalEvent {
     /** A different item became current (a tap, next, previous, an auto-advance). Repeats of one item are not sent. */
-    data class ItemStarted(val track: LocalTrack) : LocalEvent
+    data class ItemStarted(val track: LocalTrack, val positionMs: Long = 0) : LocalEvent
     /** Play-when-ready changed. */
     data class Playing(val playing: Boolean) : LocalEvent
     /** A user seek inside the current item. */
@@ -130,6 +130,8 @@ class RoomPlaybackMirror(
     private var localKey: String? = null
     /** The item the app's player has now and whether it is playing, kept whoever asks (guest, or before the room's state arrived). */
     private var current: LocalTrack? = null
+    private var currentPos = 0L
+    private var currentPosAt = 0L
     private var localPlaying: Boolean? = null
     private var stateJob: Job? = null
     private var adopted = false
@@ -145,7 +147,7 @@ class RoomPlaybackMirror(
                 if (!adopted && isHost(room)) {
                     adopted = true
                     val c = current
-                    if (c != null && localPlaying == true && room.index !in room.queue.indices) runCatching { itemStarted(c, room) }
+                    if (c != null && localPlaying == true && room.index !in room.queue.indices) runCatching { itemStarted(c, room, currentPositionNow()) }
                 }
             }
         }
@@ -166,7 +168,7 @@ class RoomPlaybackMirror(
         _stats.value = _stats.value.let { it.copy(seen = it.seen + 1, last = event::class.simpleName ?: "?") }
         val room = room()
         when (event) {
-            is LocalEvent.ItemStarted -> current = event.track
+            is LocalEvent.ItemStarted -> { current = event.track; currentPos = event.positionMs; currentPosAt = clock() }
             is LocalEvent.Playing -> localPlaying = event.playing
             else -> Unit
         }
@@ -175,7 +177,7 @@ class RoomPlaybackMirror(
             return
         }
         when (event) {
-            is LocalEvent.ItemStarted -> itemStarted(event.track, room)
+            is LocalEvent.ItemStarted -> itemStarted(event.track, room, event.positionMs)
             is LocalEvent.Playing -> playing(event.playing, room)
             is LocalEvent.Seeked -> seeked(event.positionMs, room)
             is LocalEvent.QueueChanged -> queueChanged(event, room)
@@ -184,7 +186,10 @@ class RoomPlaybackMirror(
 
     private fun keyOf(track: LocalTrack) = keyOfApplied(track.mediaId) ?: track.key()
 
-    private fun itemStarted(track: LocalTrack, room: RoomState) {
+    /** Where the current local item is now, from its last known position. */
+    private fun currentPositionNow() = currentPos + if (localPlaying == true) clock() - currentPosAt else 0L
+
+    private fun itemStarted(track: LocalTrack, room: RoomState, positionMs: Long = 0) {
         if (echo.consumeItem(track.mediaId)) { localKey = keyOf(track); return }
         val key = keyOf(track)
         localKey = key
@@ -194,25 +199,29 @@ class RoomPlaybackMirror(
         if (room.queue.getOrNull(room.index)?.key == key) return // the room is already on it
         val at = room.queue.indexOfFirst { it.key == key }
         startJob?.cancel()
-        if (at >= 0) { send(Play(at)); return }
+        if (at >= 0) { send(Play(at)); seekIfPartWay(positionMs); return }
         send(QueueAdd(listOf(track.ref(key))))
         // Play it where the server put it: wait for the queue that holds it, so rapid skips cannot aim at a stale index.
         startJob = scope.launch {
             try {
                 val queued = withTimeout(ADD_WAIT_MS) { client.state.first { s -> s.queue.any { it.key == key } } }
                 send(Play(queued.queue.indexOfLast { it.key == key }))
+                seekIfPartWay(positionMs) // after the play, never before it
             } catch (_: TimeoutCancellationException) {
                 lastKey = null // nothing came back; let the next start try again
             }
         }
     }
 
+    /** An adopted item that is already part-way through puts the room at the same place, not at the start. */
+    private fun seekIfPartWay(positionMs: Long) { if (positionMs > ADOPT_SEEK_MIN_MS) send(Seek(positionMs)) }
+
     private fun playing(playing: Boolean, room: RoomState) {
         if (echo.consumePlaying(playing)) return
         if (startJob?.isActive == true) return // the pending play answers this
         if (room.index !in room.queue.indices) {
             // Playing with nothing in the room's queue: start the room from the local track (dedupe makes this a no-op after an ItemStarted).
-            if (playing) current?.let { itemStarted(it, room) }
+            if (playing) current?.let { itemStarted(it, room, currentPositionNow()) }
             return
         }
         if (localKey != room.queue[room.index].key) return // not a room track
@@ -260,6 +269,7 @@ class RoomPlaybackMirror(
 
     companion object {
         const val DEDUPE_MS = 1_000L
+        const val ADOPT_SEEK_MIN_MS = 2_000L
         const val SEEK_JUMP_MS = 1_000L
         const val ADD_WAIT_MS = 3_000L
     }
