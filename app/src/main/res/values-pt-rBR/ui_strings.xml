@@ -650,6 +650,7 @@
     <string name="bot_not_following">Não está seguindo esta sala</string>
     <string name="bot_volume">Volume do bot</string>
     <string name="bot_mute">Silenciar bot</string>
+    <string name="app_mute">Silenciar o app (só neste celular)</string>
     <string name="bot_start">Iniciar bot</string>
     <string name="bot_stop">Parar bot</string>
     <string name="bot_err_not_host">Somente o anfitrião pode controlar o bot.</string>

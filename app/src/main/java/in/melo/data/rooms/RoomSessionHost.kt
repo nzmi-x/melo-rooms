@@ -57,6 +57,9 @@ object RoomSessionHost {
     /** A track the server refused, for a snackbar. */
     val trackRejections: SharedFlow<String> = _trackRejections.asSharedFlow()
 
+    /** This phone's own output is silenced (the room keeps playing); scoped to the room joined, never the bot's mute. */
+    val appMuted: StateFlow<Boolean> = `in`.melo.playback.audio.LocalOutputMute.muted
+
     private var engine: RoomPlaybackEngine? = null
     private var botJob: Job? = null
     private var volume: BotVolumeCoalescer? = null
@@ -77,6 +80,8 @@ object RoomSessionHost {
         val name = RoomIdentity.current(app) ?: return
         if (room.isEmpty()) return
         leave()
+        // Before the room player loads its first track, so every track of the session is negotiated as PCM.
+        `in`.melo.playback.audio.LocalOutputMute.arm(true)
         `in`.melo.data.settings.MixSettings.bind(app)
         `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(true)
         val prefs = RoomPrefs.get(app)
@@ -104,6 +109,7 @@ object RoomSessionHost {
         mirror = scope.launch {
             created.ui.collect {
                 _ui.value = it
+                if (appMuted.value && AppMute.mustClear(it)) setAppMuted(false)
                 // A refreshed list keeps the pick while that channel is still on it.
                 selection.reconcile(it.bot?.channels.orEmpty()); _selected.value = selection.selectedId
             }
@@ -123,6 +129,8 @@ object RoomSessionHost {
         RoomEndpoint.create().onSuccess { join(context, it) }
 
     fun leave() {
+        setAppMuted(false)
+        `in`.melo.playback.audio.LocalOutputMute.arm(false)
         if (engine != null) `in`.melo.data.settings.MixSettings.setRoomOwnsTiming(false)
         engine?.leave()
         mirror?.cancel(); mirror = null
@@ -146,6 +154,11 @@ object RoomSessionHost {
         if (selection.select(id, _ui.value.bot?.channels.orEmpty())) _selected.value = selection.selectedId
     }
     fun botStop() { engine?.transport(BotStop) }
+    /** Local only: sends nothing to the room or the bot. Ignored (and off) unless the bot follows this room. */
+    fun setAppMuted(muted: Boolean) {
+        val on = AppMute.effective(muted, engine != null, _ui.value.bot)
+        `in`.melo.playback.audio.LocalOutputMute.set(on)
+    }
     fun botMute(muted: Boolean) { engine?.transport(BotMute(muted)) }
     /** Call when the slider is released; rapid releases collapse into the last. */
     fun botVolume(percent: Int) { volume?.submit(percent) }

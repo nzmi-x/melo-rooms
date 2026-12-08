@@ -276,6 +276,14 @@ class MeloPlaybackService : MediaLibraryService() {
                 .distinctUntilChanged().drop(1).collect { requestOutputReconfiguration() }
         }
         startBitPerfect()
+        effectsScope.launch {
+            // A room entered while a bitstream plays: Media3 chose passthrough or offload before the mute gate
+            // could refuse it, and only a new renderer chooses again. The output rebuild keeps queue, track,
+            // position and play state, and waits out a crossfade. Nothing else asks for it.
+            `in`.melo.playback.audio.LocalOutputMute.armed.drop(1).collect {
+                if (`in`.melo.playback.audio.LocalOutputMute.needsPcmHandoff()) requestOutputReconfiguration(rebuild = true)
+            }
+        }
         preloader = QueuePreloader(this, player, effectsScope, youtube.recent).also { it.start() }
         recovery = PlaybackRecovery(this, player, effectsScope).also { it.start() }
         behavior = PlaybackBehavior(this, player).also { it.start() }
@@ -451,10 +459,10 @@ class MeloPlaybackService : MediaLibraryService() {
                     isAudible = audible)
                 // In front of everything else: a track the bit-perfect output can carry skips the DSP
                 // chain and Media3's sink altogether.
-                return BitPerfectRoutingSink(
+                return `in`.melo.playback.audio.MuteGateAudioSink(BitPerfectRoutingSink(
                     NormalizingAudioSink(precision, audible),
                     BitPerfectAudioSink(BitPerfectOutput.forContext(context), idleScheduler = AndroidIdleReleaseScheduler()),
-                )
+                ))
             }
         }
         return ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sources)
