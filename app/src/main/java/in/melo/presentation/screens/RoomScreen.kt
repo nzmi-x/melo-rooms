@@ -286,10 +286,12 @@ fun BotCard(bot: BotState?, isHost: Boolean, refreshing: Boolean = false, select
                 }
                 if (AppMute.available(bot, currentRoom)) {
                     val appMuted by RoomSessionHost.appMuted.collectAsStateWithLifecycle()
+                    // A bitstream cannot be silenced: the switch waits for the decks to move to PCM.
+                    val encoded by `in`.melo.playback.audio.LocalOutputMute.encoded.collectAsStateWithLifecycle()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(stringResource(R.string.app_mute), style = MaterialTheme.typography.bodyLarge)
-                        Switch(checked = appMuted, onCheckedChange = { RoomSessionHost.setAppMuted(it) })
+                        Switch(checked = appMuted, enabled = !encoded || appMuted, onCheckedChange = { RoomSessionHost.setAppMuted(it) })
                     }
                 }
                 when (model.toggle) {

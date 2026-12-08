@@ -32,7 +32,7 @@ import java.nio.ByteOrder
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class MuteGateAudioSinkTest {
-    @After fun reset() { LocalOutputMute.set(false); LocalOutputMute.arm(false) }
+    @After fun reset() = LocalOutputMute.resetForTest()
 
     private fun config(mime: String = MimeTypes.AUDIO_RAW, pcm: Int = C.ENCODING_PCM_16BIT) = AudioSink.AudioSinkConfig.Builder(
         Format.Builder().setSampleMimeType(mime).apply { if (pcm != Format.NO_VALUE) setPcmEncoding(pcm) }
@@ -193,5 +193,70 @@ class MuteGateAudioSinkTest {
         assertEquals(3, retries)
         assertFalse(source.hasRemaining())
         assertTrue(strict.offered.all { chunk -> chunk.all { it == 0.toByte() } })
+    }
+
+    // ---- the opposite transition: forwarded unmuted first, muted before the sink has taken it all ----
+
+    @Test fun muteArrivingMidBufferKeepsTheSameInstanceForAReadOnlySource() {
+        val strict = StrictSink(); strict.fake.bytesToConsumePerCall = 8
+        val gate = MuteGateAudioSink(strict); gate.configure(config())
+        val source = pcm(8, readOnly = true)
+        assertFalse(gate.handleBuffer(source, 0L, 1)) // unmuted: the original goes down, 8 of 32 bytes taken
+        LocalOutputMute.set(true)
+        var retries = 0
+        while (!gate.handleBuffer(source, 0L, 1)) { retries++; assertTrue("no progress", retries < 10) }
+        assertFalse(source.hasRemaining())
+        // The next buffer is silenced as usual.
+        assertTrue(gate.handleBuffer(pcm(2), 1L, 1)); assertTrue(strict.offered.last().all { it == 0.toByte() })
+    }
+
+    @Test fun muteArrivingMidBufferSilencesTheRestOfAWritableSource() {
+        val strict = StrictSink(); strict.fake.bytesToConsumePerCall = 8
+        val gate = MuteGateAudioSink(strict); gate.configure(config())
+        val source = pcm(8)
+        assertFalse(gate.handleBuffer(source, 0L, 1))
+        LocalOutputMute.set(true)
+        while (!gate.handleBuffer(source, 0L, 1)) Unit
+        assertTrue("what was offered after the mute is silent", strict.offered.drop(1).all { c -> c.all { it == 0.toByte() } })
+        assertTrue("what went down before it was the signal", strict.offered.first().any { it != 0.toByte() })
+    }
+
+    // ---- an encoded stream already running when the room is entered ----
+
+    @Test fun anEncodedStreamIsReportedAndRefusesTheMute() {
+        val gate = MuteGateAudioSink(FakeAudioSink())
+        gate.configure(config(mime = MimeTypes.AUDIO_AC3, pcm = Format.NO_VALUE))
+        assertTrue(LocalOutputMute.encoded.value)
+        assertFalse("cannot be silenced, so it is not claimed", LocalOutputMute.set(true))
+        assertFalse(LocalOutputMute.muted.value)
+        gate.configure(config())
+        assertFalse(LocalOutputMute.encoded.value)
+        assertTrue(LocalOutputMute.set(true))
+    }
+
+    @Test fun aBitstreamThatStartsWhileMutedClearsTheMuteInsteadOfPretendingToHoldIt() {
+        val gate = MuteGateAudioSink(FakeAudioSink())
+        gate.configure(config()); LocalOutputMute.set(true)
+        gate.configure(config(mime = MimeTypes.AUDIO_AC3, pcm = Format.NO_VALUE))
+        assertFalse(LocalOutputMute.muted.value)
+    }
+
+    @Test fun releaseAndResetForgetTheEncodedStream() {
+        val gate = MuteGateAudioSink(FakeAudioSink())
+        gate.configure(config(mime = MimeTypes.AUDIO_AC3, pcm = Format.NO_VALUE))
+        gate.reset(); assertFalse(LocalOutputMute.encoded.value)
+        gate.configure(config(mime = MimeTypes.AUDIO_AC3, pcm = Format.NO_VALUE))
+        gate.release(); assertFalse(LocalOutputMute.encoded.value)
+    }
+
+    @Test fun enteringARoomOnABitstreamAsksForTheExistingPcmHandoffAndNothingElseDoes() {
+        val gate = MuteGateAudioSink(FakeAudioSink())
+        gate.configure(config())
+        LocalOutputMute.arm(true); assertFalse("PCM already: no rebuild", LocalOutputMute.needsPcmHandoff())
+        LocalOutputMute.arm(false)
+        gate.configure(config(mime = MimeTypes.AUDIO_AC3, pcm = Format.NO_VALUE))
+        assertFalse("outside a room nothing changes", LocalOutputMute.needsPcmHandoff())
+        LocalOutputMute.arm(true); assertTrue(LocalOutputMute.needsPcmHandoff())
+        gate.release(); assertFalse("after the rebuild released the old deck", LocalOutputMute.needsPcmHandoff())
     }
 }
