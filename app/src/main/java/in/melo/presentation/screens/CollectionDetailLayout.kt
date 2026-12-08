@@ -71,6 +71,12 @@ internal fun CollectionDetailLayout(
     lazyListState: LazyListState,
     /** Items above the visible start of the list, revealed by pulling down once the header is open. */
     hiddenLeadingItems: Int = 0,
+    /**
+     * Whether the folded bar frosts the rows scrolling under it by re-sampling them every frame.
+     * A long list turns that off: the bar is then drawn in the page colour, the cover's static
+     * edge blur stays, and nothing records the list while it moves.
+     */
+    liveBackdrop: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     // Background look-ahead (warming, searching for a better copy) waits while this list is moving.
@@ -192,7 +198,9 @@ internal fun CollectionDetailLayout(
                 collapseFraction > 0.95f &&
                     (lazyListState.canScrollForward || lazyListState.canScrollBackward)
 
-            val listBackdrop = rememberPageBackdrop(blurAllowed = !settings.disableBlur)
+            // Pages may blur their cover edge when glass is on; only a live backdrop records the list.
+            val pageGlass = rememberPageBackdrop(blurAllowed = !settings.disableBlur)
+            val listBackdrop = if (liveBackdrop) pageGlass else null
             LazyColumn(
                 state = lazyListState,
                 modifier = Modifier
@@ -235,6 +243,7 @@ internal fun CollectionDetailLayout(
                 headerImageRequestSize = headerImageRequestSize,
                 artTopLuminance = palette.topLuminance,
                 listBackdrop = listBackdrop,
+                edgeBlur = pageGlass != null,
                 onBackPressed = { navController.popBackStack() },
             )
                 }
