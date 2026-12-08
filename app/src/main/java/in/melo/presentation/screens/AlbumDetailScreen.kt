@@ -152,6 +152,8 @@ internal fun CollapsingAlbumTopBar(
     artTopLuminance: Float? = null,
     /** The list under the bar, frosted once it folds; null draws it solid. */
     listBackdrop: LayerBackdrop? = null,
+    /** The cover's edge melts into the page; independent of whether the list is recorded. */
+    edgeBlur: Boolean = listBackdrop != null,
     onBackPressed: () -> Unit,
 ) {
     val surfaceColor = MaterialTheme.colorScheme.background
@@ -231,7 +233,7 @@ internal fun CollapsingAlbumTopBar(
                     onState = onHeaderArtworkState,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (listBackdrop != null) CoverEdgeBlur(album.albumArtUriString, headerImageRequestSize, headerContentAlpha)
+                if (edgeBlur) CoverEdgeBlur(album.albumArtUriString, headerImageRequestSize, headerContentAlpha)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

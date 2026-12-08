@@ -224,6 +224,7 @@ fun PlaylistDetailScreen(model: MeloModel, navController: NavHostController, pla
     CollectionDetailLayout(
         current.copy(subtitle = sourceName.orEmpty()),
         displayedTrackCount, ui, navController, listState,
+        liveBackdrop = false,
     ) {
         item(key = "playlist_actions") {
             DetailPlayRow(
