@@ -9,3 +9,19 @@
 - Shuffle reorders the queue inside `SpotifyPlayer`. Media3's own shuffle mode stays off.
 - YouTube Music tracks use `ytm://track/` addresses and Spotify tracks use `ytm://match/` addresses (resolved by `TrackMatcher`), both read by `YouTubeDataSource` (progressive, byte ranges). `MeloMediaSourceFactory` knows only this path, local files and, as the one addition, add-on streams (`addon://` rows, and YouTube-queued tracks when Direct Source Stream is on; plain files, DASH or HLS, read through `AddonMediaSource`). Add-on streams never get a DRM session: encrypted answers are refused, and a failing add-on stream falls back to the YouTube path at the same position.
 - Everything in the repository is written in English. The app ships English (default), French, German, Spanish, Italian and Brazilian Portuguese strings; a new string goes in all six (`TranslationsTest` checks it).
+
+## Project contract
+
+Everything runs through `just` (thin wrapper over `scripts/contract.sh`). Do not
+invent commands:
+
+```
+just setup     # gradle wrapper check, .env from .env.example if present
+just test      # ./gradlew test  (JVM unit tests; androidTest needs a device)
+just lint      # ./gradlew lint
+just doctor    # toolchain + repo state
+```
+
+Definition of done for a change: `just test` green, and the rules above hold
+(English strings in all six locales, no Spotify native runtime, no new playback
+engine). Human merges; agents never merge their own PR.
