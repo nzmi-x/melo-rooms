@@ -86,6 +86,7 @@ import `in`.melo.together.RoomTrack
 import `in`.melo.together.Together
 import `in`.melo.together.artwork
 import `in`.melo.together.TogetherInvite
+import `in`.melo.together.TogetherMute
 import `in`.melo.together.TogetherNfc
 import `in`.melo.ui.glass.MeloSwitch
 import `in`.melo.ui.theme.MeloLayout
@@ -477,6 +478,14 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
                     onRemove = if (room.isHost) ({ removeFromHostQueue(model, track.videoId) }) else null,
                 )
             }
+        }
+    }
+
+    // Silences this phone only: the room, the others in it and the system volume carry on as they are.
+    val mutedHere by TogetherMute.muted.collectAsState()
+    MeloGroupedList {
+        ToggleRow(stringResource(R.string.together_mute_phone), stringResource(R.string.together_mute_phone_note), mutedHere) {
+            TogetherMute.set(it)
         }
     }
 

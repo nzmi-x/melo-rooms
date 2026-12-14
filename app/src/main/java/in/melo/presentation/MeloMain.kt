@@ -153,6 +153,12 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); model.consumeMessage() }
     }
+    val noAddonText = stringResource(R.string.lossless_no_addon)
+    LaunchedEffect(Unit) { `in`.melo.playback.NoAddonNotice.events.collect { model.showMessage(noAddonText) } }
+    // The saved songs, once known, are warmed on the origin once per launch.
+    LaunchedEffect(Unit) {
+        model.library.collect { library -> if (!library.loading && library.tracks.isNotEmpty()) `in`.melo.data.warm.WarmHost.sweep(library.tracks) }
+    }
     LaunchedEffect(pendingSharedLink) {
         val link = pendingSharedLink ?: return@LaunchedEffect
         try {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fork additions: the lossless origin, warming, and the Together room mute. -->
+<resources>
+    <string name="lossless_no_addon">No lossless add-on is set up, so the YouTube Music copy is used</string>
+    <string name="addons_origin_note">Self-hosted lossless origin</string>
+    <string name="warm_section">Origin</string>
+    <string name="warm_footer">Sends only song titles, artists, albums and lengths, never your account.</string>
+    <string name="warm_title">Prefetch my playlists</string>
+    <string name="warm_subtitle">Ask the origin to prepare lossless copies of the songs you open</string>
+    <string name="warm_status">%1$d queued · %2$d preparing · %3$d ready · %4$d failed</string>
+    <string name="warm_status_checking">Checking the origin…</string>
+    <string name="warm_status_unavailable">The origin did not report its status</string>
+    <string name="together_mute_phone">Mute this phone</string>
+    <string name="together_mute_phone_note">Silences only this phone. The room keeps playing and stays in sync.</string>
+</resources>

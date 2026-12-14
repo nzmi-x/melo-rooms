@@ -220,6 +220,10 @@ internal class LosslessUpgrader(
     }
 
     private fun consider(byHand: Boolean = false) {
+        // Lossless asked for with nothing that could supply it: said once, instead of the YouTube Music copy playing on quietly.
+        if ((byHand || (player.isPlaying && `in`.melo.data.AudioQuality.current(context, settings.settings.value) ==
+                `in`.melo.data.AudioQuality.LOSSLESS)) && NetworkMonitor.online.value && currentIsYouTubeCopy() != null &&
+            !NoAddonNotice.check(AddonResolver.anySource(), "lossless playback")) return
         if (!byHand && (!settings.settings.value.losslessUpgrade || !player.isPlaying)) return
         // Only the Lossless rung asks add-ons on its own; the lower rungs are chosen to save data.
         if (!byHand && `in`.melo.data.AudioQuality.current(context, settings.settings.value) !=

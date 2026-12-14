@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fork additions: the lossless origin, warming, and the Together room mute. -->
+<resources>
+    <string name="lossless_no_addon">Nessun add-on lossless configurato: viene usata la copia di YouTube Music</string>
+    <string name="addons_origin_note">Origine lossless self-hosted</string>
+    <string name="warm_section">Origine</string>
+    <string name="warm_footer">Invia solo titoli, artisti, album e durate, mai il tuo account.</string>
+    <string name="warm_title">Prepara le mie playlist</string>
+    <string name="warm_subtitle">Chiedi all\'origine di preparare copie lossless dei brani che apri</string>
+    <string name="warm_status">%1$d in coda · %2$d in preparazione · %3$d pronti · %4$d non riusciti</string>
+    <string name="warm_status_checking">Controllo dell\'origine…</string>
+    <string name="warm_status_unavailable">L\'origine non ha comunicato il suo stato</string>
+    <string name="together_mute_phone">Silenzia questo telefono</string>
+    <string name="together_mute_phone_note">Silenzia solo questo telefono. La stanza continua a suonare ed è sincronizzata.</string>
+</resources>

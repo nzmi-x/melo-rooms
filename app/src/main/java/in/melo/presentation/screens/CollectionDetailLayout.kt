@@ -76,6 +76,12 @@ internal fun CollectionDetailLayout(
     lazyListState: LazyListState,
     /** Buttons at the bar's right end, over the picture. */
     trailing: @Composable () -> Unit = {},
+    /**
+     * Whether the folded bar frosts the rows scrolling under it by recording the list every frame.
+     * Off, the bar is drawn in the page colour and nothing records the list while it moves; the
+     * cover's edge blur stays either way (see [CollectionGlass]).
+     */
+    liveBackdrop: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     val isDarkTheme = LocalMeloDarkTheme.current
@@ -116,7 +122,8 @@ internal fun CollectionDetailLayout(
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val showScrollBar = LocalShowScrollbar.current && collapseFraction > 0.95f &&
                 (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-            val listBackdrop = rememberPageBackdrop(blurAllowed = !settings.disableBlur)
+            val glass = CollectionGlass.of(liveBackdrop, blurAllowed = !settings.disableBlur)
+            val listBackdrop = rememberPageBackdrop(blurAllowed = glass.recordsList)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -129,7 +136,7 @@ internal fun CollectionDetailLayout(
                     scrolled = { scrolledPx },
                     stop = stopPx,
                     wash = MaterialTheme.colorScheme.background,
-                    soften = !settings.disableBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
+                    soften = glass.softensCoverEdge,
                     cover = cover,
                 )
                 LazyColumn(

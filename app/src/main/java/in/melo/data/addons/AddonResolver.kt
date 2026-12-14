@@ -131,8 +131,9 @@ object AddonResolver {
      * downloads. Unlike playback, a download is a file written to storage, so it does not need
      * a lossless-capable output connected: excluding those add-ons here made a FLAC add-on
      * silently fall back to a lossy YouTube Music file on Bluetooth or speaker output.
+     * The self-hosted origin is asked first (see LosslessDownloadPolicy).
      */
-    fun downloadAddons(): List<AddonConfig> = enabledAddons().filter { it.allowDownloads }
+    fun downloadAddons(): List<AddonConfig> = `in`.melo.data.downloads.LosslessDownloadPolicy().order(enabledAddons())
 
     /** The listener's enabled add-ons, best first, then Muzo when it has a key and is switched on. */
     private fun enabledAddons(): List<AddonConfig> = store.enabled() + listOfNotNull(Muzo.config())

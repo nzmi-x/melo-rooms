@@ -105,6 +105,8 @@ fun PlaylistDetailScreen(model: MeloModel, navController: NavHostController, pla
     }
     val detail = details[playlistId]
     val content = detail?.content
+    // The first songs of an opened playlist are warmed on the origin, so a tap finds them ready.
+    LaunchedEffect(content?.tracks) { content?.tracks?.let(`in`.melo.data.warm.WarmHost::opened) }
     val current = content?.item ?: item
     var sort by remember(playlistId) { mutableStateOf(ui.playlistSort(playlistId)) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -253,6 +255,7 @@ fun PlaylistDetailScreen(model: MeloModel, navController: NavHostController, pla
         current.copy(subtitle = sourceName.orEmpty()),
         displayedTrackCount, ui, navController, listState,
         trailing = { DetailMoreMenu(DetailPage.PLAYLIST, actions, ui) },
+        liveBackdrop = false,
     ) {
         item(key = "playlist_actions") {
             DetailPlayRow(

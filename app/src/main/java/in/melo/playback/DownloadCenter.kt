@@ -295,6 +295,7 @@ object DownloadCenter {
             }
             // A user can cancel a collection while it is being prepared.
             if (records.values.any { record -> record.tracks.any { it.id == track.id } }) {
+                recordQuality(context, track.id, addonFile)
                 current.addDownload(request)
                 // Wait for the persistent index before selecting the next missing track.
                 withTimeout(5_000) { while (current.downloadIndex.getDownload(track.id) == null) delay(50) }
@@ -302,6 +303,15 @@ object DownloadCenter {
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             if (NetworkMonitor.online.value) { failed.add(track.id); failures.remove(track.id)?.invoke() }
+        }
+    }
+
+    /** What this download is, from what its source stated: only a stated lossless answer is recorded as lossless. */
+    private fun recordQuality(context: Context, trackId: String, addonFile: ResolvedStream?) {
+        runCatching {
+            val policy = `in`.melo.data.downloads.LosslessDownloadPolicy()
+            `in`.melo.data.downloads.DownloadQualityStore.get(context)
+                .put(trackId, `in`.melo.data.downloads.DownloadQualityRecord.of(addonFile?.addonId, policy.qualityOf(addonFile), policy))
         }
     }
 
@@ -315,6 +325,8 @@ object DownloadCenter {
             return checkNotNull(withContext(Dispatchers.IO) { AddonResolver.streamRow(addonId, rowId, forDownload = true) })
         }
         if (!lossless) return null
+        // At Lossless with no add-on that allows downloads, the YouTube Music file is kept: say so rather than in silence.
+        if (!NoAddonNotice.check(AddonResolver.downloadAddons().isNotEmpty(), "lossless download")) return null
         val target = AddonMatcher.Target(
             title = track.title,
             artist = track.subtitle,
@@ -350,11 +362,14 @@ object DownloadCenter {
         save()
         val kept = records.values.flatMap { it.tracks }.mapTo(hashSetOf()) { it.id }
         preparation?.takeIf { it.first !in kept }?.second?.cancel()
-        candidates.filterNot { it in kept }.forEach { manager?.removeDownload(it); failed.remove(it); failures.remove(it) }
+        val dropped = candidates.filterNot { it in kept }
+        dropped.forEach { manager?.removeDownload(it); failed.remove(it); failures.remove(it) }
+        app?.let { context -> runCatching { `in`.melo.data.downloads.DownloadQualityStore.get(context).remove(dropped) } }
         publish()
     }
     fun removeAll(context: Context) {
         manager(context); records.clear(); preparation?.second?.cancel(); failed.clear(); failures.clear(); save(); manager?.removeAllDownloads(); publish()
+        runCatching { `in`.melo.data.downloads.DownloadQualityStore.get(context).clear() }
     }
     fun sizeBytes(context: Context): Long = cache(context).cacheSpace
 

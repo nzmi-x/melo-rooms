@@ -110,6 +110,7 @@ fun AlbumDetailScreen(
     val songs = remember(detail?.content?.tracks, saved) {
         detail?.content?.tracks.orEmpty().map { it.toSong(it.id in saved) }
     }
+    LaunchedEffect(detail?.content?.tracks) { detail?.content?.tracks?.let(`in`.melo.data.warm.WarmHost::opened) }
     val listState = rememberLazyListState()
     val entrance = rememberEntranceRun(listState)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -132,7 +133,7 @@ fun AlbumDetailScreen(
             stringResource(R.string.share_item, current.title), { context.shareMusic(current) }))
     }
     CollectionDetailLayout(current, detail?.content?.total ?: songs.size, ui, navController, listState,
-        trailing = { DetailMoreMenu(`in`.melo.data.preferences.DetailPage.ALBUM, menuActions, ui) }) {
+        trailing = { DetailMoreMenu(`in`.melo.data.preferences.DetailPage.ALBUM, menuActions, ui) }, liveBackdrop = false) {
         item(key = "album_actions") {
           Column(Modifier.pageEntrance(0, entrance)) {
             // Play loads the tracks itself, so it waits only on an album that came back empty.

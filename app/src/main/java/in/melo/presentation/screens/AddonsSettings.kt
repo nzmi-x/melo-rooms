@@ -163,6 +163,7 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
                 val quality = config.qualityOptions.firstOrNull { it.value == config.pickedQuality }?.label
                     ?: config.qualityOptions.firstOrNull()?.label
                 val subtitle = checks[config.id] ?: listOfNotNull(
+                    if (`in`.melo.data.addons.AddonPresets.isOrigin(config)) stringResource(R.string.addons_origin_note) else null,
                     config.version.ifBlank { null }?.let { stringResource(R.string.addons_version, it) },
                     quality,
                     if (config.needsLosslessOutput) stringResource(R.string.addons_needs_lossless_output) else null,
@@ -222,6 +223,8 @@ internal fun AddonsSettings(model: MeloModel, navController: NavHostController) 
                 onClick = { adding = true },
             )
         }
+
+        WarmSettingsSection()
     }
 
     if (adding) AddAddonDialog(store, onDismiss = { adding = false }, onAdded = { config ->
