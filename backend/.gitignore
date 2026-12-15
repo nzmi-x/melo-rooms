@@ -1,2 +1,4 @@
 server
 *.exe
+permanent.json
+permanent.json.tmp-*

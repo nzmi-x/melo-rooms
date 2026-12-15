@@ -577,6 +577,95 @@ type Party struct {
 	CreatedAtMs     int64
 	TouchedAtMs     int64
 	EmptySinceMs    *int64
+	// OwnerUserId and Permanent are set when a permanent room is created and
+	// never change afterwards, so they may be read without the party lock.
+	OwnerUserId string
+	// Permanent rooms never expire; their idle members still do.
+	Permanent bool
+	// Policy is the admission policy of a permanent room: PolicyPublic,
+	// PolicyAsk or PolicyPrivate. Empty for an ordinary room.
+	Policy string
+	// Knocks are the knock requests on a permanent room, by userId.
+	Knocks map[string]*Knock
+}
+
+// Admission policies of a permanent room.
+const (
+	PolicyPublic  = "public"
+	PolicyAsk     = "ask"
+	PolicyPrivate = "private"
+)
+
+// ValidPolicy reports whether [policy] is one a permanent room can have.
+func ValidPolicy(policy string) bool {
+	return policy == PolicyPublic || policy == PolicyAsk || policy == PolicyPrivate
+}
+
+// Knock states.
+const (
+	KnockPending  = "pending"
+	KnockAccepted = "accepted"
+	KnockDenied   = "denied"
+)
+
+// KnockTTLMs is how long a knock is kept, whatever its state, before it is
+// forgotten.
+const KnockTTLMs = int64(10 * 60 * 1000)
+
+// MaxKnocks caps the knocks a party holds at once, so knocks under ever new
+// userIds cannot grow it without bound.
+const MaxKnocks = 50
+
+// Knock is somebody asking to enter an "ask" room.
+type Knock struct {
+	UserId      string
+	DeviceId    string
+	DisplayName string
+	AvatarUrl   *string
+	CreatedMs   int64
+	// UpdatedMs is when the knock was made or last answered; the TTL runs
+	// from it, so an answer gives the knocker the full TTL to collect it.
+	UpdatedMs int64
+	State     string
+	// MemberId is the member the accept created; its token answers the
+	// knocker's status poll.
+	MemberId string
+}
+
+// PruneKnocks forgets knocks older than KnockTTLMs.
+func (p *Party) PruneKnocks(now int64) {
+	for id, k := range p.Knocks {
+		if now-k.UpdatedMs > KnockTTLMs {
+			delete(p.Knocks, id)
+		}
+	}
+}
+
+// AddKnock records a pending knock, replacing any earlier one by the same
+// user. False when the party already holds MaxKnocks other knocks.
+func (p *Party) AddKnock(k *Knock) bool {
+	k.UpdatedMs = k.CreatedMs
+	p.PruneKnocks(k.CreatedMs)
+	if p.Knocks == nil {
+		p.Knocks = make(map[string]*Knock)
+	}
+	if _, again := p.Knocks[k.UserId]; !again && len(p.Knocks) >= MaxKnocks {
+		return false
+	}
+	k.State = KnockPending
+	p.Knocks[k.UserId] = k
+	return true
+}
+
+// KnockOf is the live knock of [userId], or nil.
+func (p *Party) KnockOf(userId string, now int64) *Knock {
+	p.PruneKnocks(now)
+	return p.Knocks[userId]
+}
+
+// ForgetKnock drops the knock of [userId].
+func (p *Party) ForgetKnock(userId string) {
+	delete(p.Knocks, userId)
 }
 
 func NewParty(code string) *Party {
@@ -645,6 +734,7 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 			m.AvatarUrl = avatarUrl
 			m.UserId = userId
 			m.LastSeenMs = now
+			p.reclaimHost(m)
 			p.Touch()
 			return m, nil
 		}
@@ -661,7 +751,7 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 		DisplayName:       displayName,
 		AvatarUrl:         avatarUrl,
 		Token:             randomToken(24),
-		IsHost:            len(p.Members) == 0,
+		IsHost:            len(p.Members) == 0 && !p.Permanent,
 		Connected:         false,
 		JoinedAtMs:        now,
 		LastSeenMs:        now,
@@ -671,8 +761,20 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 		FrameBudgetAtMs:   now,
 	}
 	p.Members[m.MemberId] = m
+	p.reclaimHost(m)
 	p.Touch()
 	return m, nil
+}
+
+// reclaimHost makes the owner of a permanent room its host when the room has
+// none. Only the owner is ever made host of a permanent room implicitly: a
+// listener arriving first does not take it, and the host leaving promotes
+// nobody (see Remove).
+func (p *Party) reclaimHost(m *Member) {
+	if !p.Permanent || m.UserId != p.OwnerUserId || p.Host() != nil {
+		return
+	}
+	m.IsHost = true
 }
 
 func (p *Party) SetMaxMembers(member *Member, maxMembers int) error {
@@ -761,7 +863,7 @@ func (p *Party) Remove(memberId string) *Member {
 		return nil
 	}
 	delete(p.Members, memberId)
-	if m.IsHost && len(p.Members) > 0 {
+	if m.IsHost && len(p.Members) > 0 && !p.Permanent {
 		for _, next := range p.Members {
 			next.IsHost = true
 			break
@@ -844,6 +946,9 @@ func (p *Party) ExpiredMembers(now int64) []*Member {
 }
 
 func (p *Party) IsExpired(now int64) bool {
+	if p.Permanent {
+		return false
+	}
 	if now-p.CreatedAtMs > config.PartyMaxAgeMs {
 		return true
 	}
@@ -932,7 +1037,7 @@ func (s *PartyStore) CreateWithLimit(maxParties int) (*Party, error) {
 func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if maxParties > 0 && len(s.parties) >= maxParties {
+	if maxParties > 0 && s.ephemeralCount() >= maxParties {
 		return nil, NewPartyError(503, "server_full", "The party server is busy. Please try again in a few minutes.")
 	}
 
@@ -957,7 +1062,7 @@ func (s *PartyStore) CreateWithCode(maxParties, maxMembers int, want string) (*P
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if maxParties > 0 && len(s.parties) >= maxParties {
+	if maxParties > 0 && s.ephemeralCount() >= maxParties {
 		return nil, NewPartyError(503, "server_full", "The party server is busy. Please try again in a few minutes.")
 	}
 	if _, exists := s.parties[code]; exists {
@@ -966,6 +1071,52 @@ func (s *PartyStore) CreateWithCode(maxParties, maxMembers int, want string) (*P
 	p := NewPartyWithMaxMembers(code, maxMembers)
 	s.parties[code] = p
 	return p, nil
+}
+
+// ephemeralCount is the number of ordinary rooms. Permanent rooms are kept
+// out of the service-wide room limit: there is one per registered user, and
+// counting them would let registrations lock everybody out of creating a
+// room. Called with s.mu held.
+func (s *PartyStore) ephemeralCount() int {
+	n := 0
+	for _, p := range s.parties {
+		if !p.Permanent {
+			n++
+		}
+	}
+	return n
+}
+
+// EnsurePermanent returns the permanent room of [owner] under [code],
+// creating it with an empty playback and [policy] when no room has that
+// code. A code held by any other room is refused with code_taken.
+func (s *PartyStore) EnsurePermanent(code, owner, policy string) (*Party, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.parties[code]; ok {
+		if p.Permanent && p.OwnerUserId == owner {
+			return p, nil
+		}
+		return nil, NewPartyError(409, "code_taken", "That room code is in use.")
+	}
+	p := NewParty(code)
+	p.OwnerUserId = owner
+	p.Permanent = true
+	p.Policy = policy
+	// As a created room: the owner moves the music, everyone may add songs.
+	p.HostOnlyControl = true
+	p.GuestsCanQueue = true
+	s.parties[code] = p
+	return p, nil
+}
+
+// HeldByOther reports whether [code] is the code of a live room that is not
+// [owner]'s permanent room.
+func (s *PartyStore) HeldByOther(code, owner string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.parties[code]
+	return ok && !(p.Permanent && p.OwnerUserId == owner)
 }
 
 // HandOver makes [to] the host in [from]'s place. False when [to] is not

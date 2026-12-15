@@ -108,6 +108,12 @@ var (
 	// The Android app this server's invite links open, for App Links: Melo
 	// as released, unless a fork signed with its own key says otherwise.
 	AndroidPackage    = getString("JAM_ANDROID_PACKAGE", "in.melo")
+	// PermanentFile is where registered users and their permanent rooms are
+	// kept between restarts.
+	PermanentFile = getString("JAM_PERMANENT_FILE", "permanent.json")
+	// RoomSecret keys the derivation of permanent room codes. Without it the
+	// codes are a plain hash of the userId, which anyone can compute.
+	RoomSecret = getString("JAM_ROOM_SECRET", "")
 	AndroidCertSHA256 = getCSV("JAM_ANDROID_CERT_SHA256", "22:E3:1C:FD:37:A5:41:50:4D:1C:23:F7:47:9C:D3:D5:18:6F:D9:36:92:F6:C6:C2:43:3D:2A:AD:A4:D4:AC:90")
 )
 

@@ -33,6 +33,7 @@ func setupTestServer() *httptest.Server {
 	mux.HandleFunc("GET /api/parties/{code}/preview", handlePreviewParty)
 	mux.HandleFunc("GET /.well-known/assetlinks.json", handleAssetLinks)
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
+	registerPermanentRoutes(mux)
 
 	return httptest.NewServer(corsMiddleware(mux))
 }

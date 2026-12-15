@@ -361,6 +361,8 @@ Every one of these is optional — `config/config.go` carries the same defaults.
 | `JAM_PUBLIC_ORIGIN` | *(none)* | Public origin emitted verbatim in invite deep links, e.g. `https://party.example.com`. Set it when TLS terminates upstream and `X-Forwarded-Proto` may be rewritten or dropped along the way. |
 | `JAM_ANDROID_PACKAGE` | `in.melo` | The app named in `assetlinks.json`. |
 | `JAM_ANDROID_CERT_SHA256` | Melo's release key | Comma-separated signing-key fingerprints for `assetlinks.json`. A fork signed with its own key sets its own. |
+| `JAM_PERMANENT_FILE` | `permanent.json` | JSON file holding registered users and their permanent rooms (code, admission policy, invite list). Read at startup (a missing file starts empty; a malformed one stops the server) and rewritten atomically on every change. |
+| `JAM_ROOM_SECRET` | *(none)* | HMAC key for permanent room codes. Unset, a room's code is a plain hash of its owner's userId that anyone can compute; set it, and keep it stable, since changing it moves only rooms registered afterwards. |
 | `PORT` | `8000` | Port the server listens on. |
 
 ## Layout

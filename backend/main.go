@@ -23,6 +23,7 @@ import (
 	"github.com/aarush-io/melo/backend/config"
 	"github.com/aarush-io/melo/backend/hub"
 	"github.com/aarush-io/melo/backend/party"
+	"github.com/aarush-io/melo/backend/permanent"
 	"github.com/aarush-io/melo/backend/protocol"
 )
 
@@ -42,6 +43,16 @@ var (
 )
 
 func main() {
+	loaded, err := permanent.Load(config.PermanentFile, config.RoomSecret)
+	if err != nil {
+		log.Fatalf("Cannot load permanent rooms: %v", err)
+	}
+	if config.RoomSecret == "" {
+		log.Printf("JAM_ROOM_SECRET is not set: permanent room codes are a plain hash of the userId")
+	}
+	registry = loaded
+	restorePermanentRooms()
+
 	go startHeartbeatTicker()
 
 	mux := http.NewServeMux()
@@ -63,6 +74,7 @@ func main() {
 
 	// WebSocket endpoint
 	mux.HandleFunc("GET /ws/parties/{code}", handleWebSocket)
+	registerPermanentRoutes(mux)
 
 	handler := corsMiddleware(mux)
 
@@ -1281,18 +1293,28 @@ func applyControl(p *party.Party, member *party.Member, action string, frame map
 		targetID, _ := frame["memberId"].(string)
 		if !member.IsHost { return false, "host_only", "Only the host can remove listeners." }
 		if targetID == "" || targetID == member.MemberId { return false, "invalid_member", "Choose another listener to remove." }
-		if p.Remove(targetID) == nil { return false, "not_found", "That listener is no longer in this party." }
-		hubInst.Send(p.Code, targetID, map[string]interface{}{
-			"type":    protocol.FrameBye,
-			"reason":  "kicked",
-			"message": "The host removed you from this party.",
-		})
-		hubInst.CloseMember(p.Code, targetID)
+		if !kickMember(p, targetID) { return false, "not_found", "That listener is no longer in this party." }
 		return true, "", ""
 
 	default:
 		return false, "unknown_action", fmt.Sprintf("Unknown control action '%s'", action)
 	}
+}
+
+// kickMember removes [targetID] from the party the way the host's kick does:
+// the member goes, its socket is told why and closed. The caller holds the
+// party lock and broadcasts the members frame. False when no such member.
+func kickMember(p *party.Party, targetID string) bool {
+	if p.Remove(targetID) == nil {
+		return false
+	}
+	hubInst.Send(p.Code, targetID, map[string]interface{}{
+		"type":    protocol.FrameBye,
+		"reason":  "kicked",
+		"message": "The host removed you from this party.",
+	})
+	hubInst.CloseMember(p.Code, targetID)
+	return true
 }
 
 // anchorAt pins a control's position to the server instant the sender says it
