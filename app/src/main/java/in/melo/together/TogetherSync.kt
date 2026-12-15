@@ -61,6 +61,7 @@ internal class TogetherSync(
 ) {
     private var stateJob: Job? = null
     private var tickJob: Job? = null
+    private var membersJob: Job? = null
     private var listening: StableSessionPlayer? = null
 
     // Host side: what was last sent, so nothing is sent twice before its echo lands.
@@ -118,10 +119,18 @@ internal class TogetherSync(
         scope.launch {
             Together.state.map { it.queue.seq to it.playback.seq }.distinctUntilChanged().collect { onRoomChanged() }
         }
+        // A join or leave changes nothing in Role, but it ends (or starts) solo mirroring:
+        // react at once instead of waiting for the next host tick, so a joiner is not
+        // following stale state for up to two seconds and then jumping.
+        membersJob = scope.launch {
+            Together.state.map { it.members.size }.distinctUntilChanged().collect {
+                if (Together.state.value.isHost) schedulePublish()
+            }
+        }
     }
 
     fun stop() {
-        stateJob?.cancel(); tickJob?.cancel(); publishJob?.cancel()
+        stateJob?.cancel(); tickJob?.cancel(); publishJob?.cancel(); membersJob?.cancel()
         listening?.removeListener(listener)
         listening?.gate = null
         listening = null
@@ -203,9 +212,12 @@ internal class TogetherSync(
         val room = Together.state.value
         if (!room.isHost || room.connection != Together.Connection.LIVE) return
         // Alone in the room, mirroring playback to the server buys nobody anything: play locally and
-        // hold the sent-state untouched, so the join of a second member replays the full diff as a resync.
-        if (room.members.size <= 1) { wasSolo = true; return }
-        if (wasSolo) { wasSolo = false; resetHost() }
+        // hold the sent-state untouched. Empty member lists are "unknown", never solo. On the join
+        // that ends solo, adopt guest additions FIRST (a guest may have queued while we were solo),
+        // then force a track resync by diff — never resetHost(), whose known.clear() would resurrect
+        // host-removed songs and drop the just-adopted ones from the room queue.
+        if (room.members.size == 1) { wasSolo = true; return }
+        if (wasSolo) { wasSolo = false; adoptGuestAdditions(); trackDirty = true }
         val player = session() ?: return
         val index = player.currentMediaItemIndex
         val current = player.currentMediaItem
@@ -223,12 +235,20 @@ internal class TogetherSync(
                 if (size >= MAX_QUEUE) break
             }
         }
-        val ids = queue.map(RoomTrack::videoId)
+        val playerIds = queue.map(RoomTrack::videoId)
+        // First publish after a solo start: the server queue may already hold guest additions
+        // (queued during the solo window, before anything was ever sent). Merge them in rather
+        // than overwriting; they are adopted into the player on the next pass (known holds only
+        // the player's own ids here).
+        val merged = if (sentQueue == null && room.queue.items.isNotEmpty()) {
+            queue + room.queue.items.filter { it.videoId !in playerIds }
+        } else queue
+        val ids = merged.map(RoomTrack::videoId)
         if (ids != sentQueue && ids != room.queue.items.drop(room.queue.index.coerceAtLeast(0)).map(RoomTrack::videoId)) {
-            Together.setQueue(queue, 0)
+            Together.setQueue(merged, 0)
         }
         sentQueue = ids
-        known += ids
+        known += playerIds
         val anchor = Together.serverNowMs()
         if (trackDirty || sentTrackId != current.mediaId) {
             Together.setTrack(roomTrack(current), position, playing, 0, anchor)
@@ -258,8 +278,9 @@ internal class TogetherSync(
         val room = Together.state.value
         if (room.connection != Together.Connection.LIVE || !room.clockSynced) return
         // Solo: the room clock is stale by design (nothing mirrored), so no drift check against it.
-        if (room.members.size <= 1) { wasSolo = true; return }
-        if (wasSolo) { wasSolo = false; resetHost(); schedulePublish(); return }
+        // Empty member lists are "unknown", never solo.
+        if (room.members.size == 1) { wasSolo = true; return }
+        if (wasSolo) { wasSolo = false; adoptGuestAdditions(); trackDirty = true; schedulePublish(); return }
         if (sentQueue == null) { schedulePublish(); return }
         val player = session() ?: return
         if (!player.playWhenReady || player.playbackState != Player.STATE_READY || !room.playback.isPlaying) return

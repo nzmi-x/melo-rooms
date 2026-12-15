@@ -31,8 +31,6 @@
     <string name="together_my_room">Votre salon</string>
     <string name="together_my_room_note">Votre salon permanent. Toujours là — vos amis le trouvent par vous, aucun code nécessaire.</string>
     <string name="together_enter_my_room">Entrer dans votre salon</string>
-    <string name="together_open_my_room">Ouvrir votre salon</string>
-    <string name="together_policy_manage_note">Ouvrez votre salon pour choisir qui peut entrer.</string>
     <string name="together_policy_public">Public</string>
     <string name="together_policy_ask">Sur demande</string>
     <string name="together_policy_private">Privé</string>
@@ -52,4 +50,17 @@
     <string name="together_knock_wants_in">%1$s veut entrer</string>
     <string name="together_admit">Faire entrer</string>
     <string name="together_deny">Refuser</string>
+    <string name="together_link_copied">Lien copié</string>
+    <string name="together_solo_note">Vous êtes seul ici — la musique joue uniquement sur ce téléphone. Toute personne qui rejoint se synchronise dessus.</string>
+    <string name="together_just_you">Juste vous</string>
+    <string name="together_you_host_solo">Vous êtes l’hôte — juste vous ici, lecture sur ce téléphone.</string>
+    <string name="together_appear_as">Vous apparaîtrez sous le nom %s</string>
+    <string name="together_tap_again">Touchez à nouveau pour confirmer</string>
+    <string name="together_end_note">Arrête la lecture et retire tout le monde. Votre salon et ses réglages restent.</string>
+    <string name="together_on_server">Sur %s</string>
+    <string name="together_room_setting_up">Préparation de votre salon…</string>
+    <string name="together_bot_on">Le bot suit ce salon.</string>
+    <string name="together_bot_off">Le bot n’est pas dans ce salon.</string>
+    <string name="together_bot_host_only">Seul l’hôte peut démarrer le bot Discord.</string>
+    <string name="together_retry">Réessayer</string>
 </resources>

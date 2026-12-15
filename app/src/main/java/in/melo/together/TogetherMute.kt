@@ -74,6 +74,14 @@ object TogetherMute {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var mute: RoomMute? = null
 
+    /** The room identity as "server|code": the same code on another server is another room. */
+    private fun roomKey(): String? {
+        val s = Together.state.value
+        return s.code?.let { "${s.server.orEmpty()}|$it" }
+    }
+
+    private fun roomKeyOf(s: Together.State): String? = s.code?.let { "${s.server.orEmpty()}|$it" }
+
     /** Whether this phone's output is silenced. */
     val muted: StateFlow<Boolean> get() = LocalOutputMute.muted
 
@@ -92,11 +100,15 @@ object TogetherMute {
         }
         val created = RoomMute(memory, output)
         mute = created
-        scope.launch { Together.state.map { it.code }.distinctUntilChanged().collect(created::roomChanged) }
+        scope.launch { Together.state.map { roomKeyOf(it) }.distinctUntilChanged().collect(created::roomChanged) }
         scope.launch {
             LocalOutputMute.muted.collect { muted -> if (!muted) created.clearMemory() }
         }
     }
 
-    fun set(on: Boolean): Boolean = mute?.request(on) ?: false
+    fun set(on: Boolean): Boolean {
+        val m = mute ?: return false
+        m.roomChanged(roomKey()) // live read: never act on the collector's stale room
+        return m.request(on)
+    }
 }

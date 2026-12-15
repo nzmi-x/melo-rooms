@@ -154,10 +154,25 @@ object Together {
     @Volatile private var knockSecretStored: String? = null
     @Volatile private var registerFailed = false
 
-    private fun storedUserSecret(): String? = prefs.getString(KEY_USER_SECRET, null)?.takeIf(String::isNotBlank)
-    private fun storeUserSecret(secret: String?) {
+    /** Secrets are per-server: one global key meant switching A→B→A destroyed A's secret for good. */
+    private fun secretKey(server: String) = KEY_USER_SECRET + ":" + server.trim().trimEnd('/')
+
+    private fun storedUserSecret(): String? = storedUserSecret(server())
+
+    private fun storedUserSecret(server: String): String? {
+        prefs.getString(secretKey(server), null)?.takeIf(String::isNotBlank)?.let { return it }
+        // Legacy global key, only trusted for the server it installs on today; migrate it there.
+        if (server == server()) {
+            val legacy = prefs.getString(KEY_USER_SECRET, null)?.takeIf(String::isNotBlank) ?: return null
+            prefs.edit { putString(secretKey(server), legacy) }
+            return legacy
+        }
+        return null
+    }
+
+    private fun storeUserSecret(server: String, secret: String?) {
         if (secret.isNullOrBlank()) return
-        prefs.edit { putString(KEY_USER_SECRET, secret) }
+        prefs.edit { putString(secretKey(server), secret); putString(KEY_USER_SECRET, secret) }
     }
     private fun currentPollGeneration(): Long = synchronized(knockLock) { pollGeneration }
     private fun bumpPollGeneration(): Long = synchronized(knockLock) { ++pollGeneration }
@@ -181,12 +196,24 @@ object Together {
         restoreMembership()
         // Registration never stands in the way of anything else: a failure is said once and left.
         if (server().isNotBlank()) scope.launch { register(notify = true) }
+        // A knock wait survives process death: resume polling where it left off.
+        val waitingCode = prefs.getString(KEY_KNOCK_CODE, null)?.takeIf(String::isNotBlank)
+        val waitingSecret = prefs.getString(KEY_KNOCK_SECRET, null)?.takeIf(String::isNotBlank)
+        if (waitingCode != null && waitingSecret != null && mutableState.value.code != waitingCode.uppercase()) {
+            knockSecretStored = waitingSecret
+            val generation = bumpPollGeneration()
+            scope.launch { startKnockPoll(server(), waitingCode.uppercase(), generation) }
+        }
     }
 
     fun server(): String = prefs.getString(KEY_SERVER, null)?.takeIf(String::isNotBlank) ?: defaultServer
 
     /** Sets the server rooms are made on; blank goes back to the build's. False when it is not an address. */
     fun setServer(value: String): Boolean {
+        // Park the legacy global secret under the server it belongs to before switching away.
+        val legacy = prefs.getString(KEY_USER_SECRET, null)?.takeIf(String::isNotBlank)
+        val old = server()
+        if (legacy != null && old.isNotBlank()) prefs.edit { putString(secretKey(old), legacy) }
         if (value.isBlank()) {
             prefs.edit { remove(KEY_SERVER) }
             onServerChanged(); return true
@@ -245,13 +272,14 @@ object Together {
             if (current.code == code && current.server == server) return@runCatching code
             if (current.inRoom) leaveQuietly()
             val held = storedToken(code, server)
-            enter(server, post("$server/api/parties/$code/join", json.encodeToString(JoinRequest.serializer(), request()), held, userSecret = storedUserSecret()))
+            enter(server, post("$server/api/parties/$code/join", json.encodeToString(JoinRequest.serializer(), request()), held, userSecret = storedUserSecret(server)))
         }.recoverCatching { failure ->
             val ex = failure as? TogetherException
             when (ex?.code) {
                 "knock_required" -> {
                     // Permanent ASK room: knock instead of failing; return knock's outcome.
-                    val result = knock(joinCode)
+                    // On the invite's own server, not this device's: links cross servers.
+                    val result = knock(joinCode, invite.server)
                     result.getOrThrow()
                     joinCode
                 }
@@ -403,9 +431,9 @@ object Together {
      */
     suspend fun register(notify: Boolean = false): Result<MyRoom> = runCatching {
         val server = server().ifBlank { throw TogetherException("no_server", "Set a Together server first.") }
-        val (status, body) = call(registerRequest(server, request(), storedUserSecret()))
+        val (status, body) = call(registerRequest(server, request(), storedUserSecret(server)))
         parseMyRoom(status, body).also {
-            if (it.secret.isNotBlank()) storeUserSecret(it.secret)
+            if (it.secret.isNotBlank()) storeUserSecret(server, it.secret)
             mutableMyRoom.value = it
             registerFailed = false
         }
@@ -422,7 +450,7 @@ object Together {
     /** Every other registered user, with their room and what it plays. */
     suspend fun friends(): Result<List<Friend>> = runCatching {
         val server = server().ifBlank { return@runCatching emptyList() }
-        val (status, body) = call(friendsRequest(server, deviceId(), storedUserSecret()))
+        val (status, body) = call(friendsRequest(server, deviceId(), storedUserSecret(server)))
         parseFriends(status, body)
     }
 
@@ -431,8 +459,8 @@ object Together {
      * host's answer, polled every few seconds in the background until it comes ([knocking] says
      * where). Denied and HostOffline are the room's answers; anything else is thrown.
      */
-    suspend fun knock(code: String): Result<KnockResult> {
-        val server = server().ifBlank {
+    suspend fun knock(code: String, serverOverride: String? = null): Result<KnockResult> {
+        val server = (serverOverride ?: server()).ifBlank {
             val failure = TogetherException("no_server", "Set a Together server first.")
             remember(failure)
             return Result.failure<KnockResult>(failure)
@@ -461,7 +489,7 @@ object Together {
                 is KnockResult.Pending -> {
                     if (answer.knockSecret.isNotBlank()) {
                         knockSecretStored = answer.knockSecret
-                        prefs.edit { putString(KEY_KNOCK_SECRET, answer.knockSecret) }
+                        prefs.edit { putString(KEY_KNOCK_SECRET, answer.knockSecret); putString(KEY_KNOCK_CODE, mutableKnocking.value) }
                     }
                     startKnockPoll(server, upper, generation)
                 }
@@ -484,8 +512,8 @@ object Together {
     }
 
     /** Where this device's knock at [code] stands; an acceptance enters the room. */
-    suspend fun knockStatus(code: String): Result<KnockStatus> = runCatching {
-        val server = server().ifBlank { throw TogetherException("no_server", "Set a Together server first.") }
+    suspend fun knockStatus(code: String, serverOverride: String? = null): Result<KnockStatus> = runCatching {
+        val server = (serverOverride ?: server()).ifBlank { throw TogetherException("no_server", "Set a Together server first.") }
         val upper = code.uppercase()
         val generation = currentPollGeneration()
         val knockSecret = knockSecretStored ?: prefs.getString(KEY_KNOCK_SECRET, null)
@@ -499,13 +527,17 @@ object Together {
         answer
     }
 
+    private fun clearStoredKnock() {
+        knockSecretStored = null
+        prefs.edit { remove(KEY_KNOCK_SECRET); remove(KEY_KNOCK_CODE) }
+    }
+
     /** Stops waiting at a room. Local only: the server lets the knock lapse on its own. */
     fun cancelKnock() {
         bumpPollGeneration()
         synchronized(knockLock) { knockPollJob?.cancel(); knockPollJob = null }
         mutableKnocking.value = null
-        knockSecretStored = null
-        prefs.edit { remove(KEY_KNOCK_SECRET) }
+        clearStoredKnock()
     }
 
     private suspend fun pollKnock(server: String, code: String, generation: Long = currentPollGeneration()) {
@@ -513,21 +545,34 @@ object Together {
             while (currentCoroutineContext().isActive) {
                 delay(KNOCK_POLL_MS)
                 if (currentPollGeneration() != generation) return
-                if (server() != server) return
-                val result = knockStatus(code)
+                // No server() check: a cross-server knock polls its invite's server; a server
+                // switch bumps the generation via cancelKnock, which stops this poll.
+                val result = knockStatus(code, server)
                 if (currentPollGeneration() != generation) return
                 val failure = result.exceptionOrNull()
                 if (failure != null) {
                     if (failure is CancellationException) throw failure
                     Log.w(TAG, "knock status failed: ${(failure as? TogetherException)?.code ?: failure.javaClass.simpleName}")
-                    if (failure is TogetherException && (failure.status ?: 0) in 400..499) { notice(`in`.melo.R.string.together_knock_lapsed); return }
+                    val ex = failure as? TogetherException
+                    if (ex?.code == "bad_secret") {
+                        // The knock secret was lost (process death between volatile and prefs):
+                        // re-knock; the server re-issues the same secret for this device.
+                        val again = runCatching { knockCall(server, code, storedToken(code, server)) }.getOrNull()
+                        if (again is KnockResult.Pending && again.knockSecret.isNotBlank()) {
+                            knockSecretStored = again.knockSecret
+                            prefs.edit { putString(KEY_KNOCK_SECRET, again.knockSecret); putString(KEY_KNOCK_CODE, code) }
+                        }
+                        continue
+                    }
+                    // Only a vanished room ends the wait as lapsed; other 4xx may be transient.
+                    if (ex != null && ex.status == 404) { notice(`in`.melo.R.string.together_knock_lapsed); clearStoredKnock(); return }
                     continue
                 }
                 when (result.getOrThrow()) {
                     KnockStatus.Pending -> continue
-                    is KnockStatus.Accepted -> notice(`in`.melo.R.string.together_knock_accepted)
-                    KnockStatus.Denied -> notice(`in`.melo.R.string.together_knock_denied)
-                    KnockStatus.None -> notice(`in`.melo.R.string.together_knock_lapsed)
+                    is KnockStatus.Accepted -> { clearStoredKnock(); notice(`in`.melo.R.string.together_knock_accepted) }
+                    KnockStatus.Denied -> { clearStoredKnock(); notice(`in`.melo.R.string.together_knock_denied) }
+                    KnockStatus.None -> { clearStoredKnock(); notice(`in`.melo.R.string.together_knock_lapsed) }
                 }
                 return
             }
@@ -537,24 +582,33 @@ object Together {
     }
 
     private suspend fun knockCall(server: String, code: String, rejoin: String?): KnockResult {
-        val (status, body) = call(knockRequest(server, code, request(), rejoin, storedUserSecret()))
+        val (status, body) = call(knockRequest(server, code, request(), rejoin, storedUserSecret(server)))
         return parseKnock(status, body)
     }
 
     /** Changes who may come into this install's room. The room is always there: the owner's secret suffices, no live party needed. */
     suspend fun setPolicy(policy: String): Result<String> = roomCall {
-        val (status, body) = call(policyRequest(currentServer(), heldOwnToken(), policy, userSecret = storedUserSecret()))
-        parsePolicy(status, body).also { set -> mutableMyRoom.update { it?.copy(policy = set) } }
+        val srv = currentServer(); val myCode = mutableMyRoom.value?.code
+        val (status, body) = call(policyRequest(srv, heldOwnToken(), policy, userSecret = storedUserSecret(srv)))
+        parsePolicy(status, body).also { set ->
+            mutableMyRoom.update { cur -> if (cur != null && cur.code == myCode) cur.copy(policy = set) else cur }
+        }
     }
 
     suspend fun invite(userId: String): Result<List<String>> = roomCall {
-        val (status, body) = call(inviteRequest(currentServer(), heldOwnToken(), userId, userSecret = storedUserSecret()))
-        parseInvited(status, body).also { list -> mutableMyRoom.update { it?.copy(invited = list) } }
+        val srv = currentServer(); val myCode = mutableMyRoom.value?.code
+        val (status, body) = call(inviteRequest(srv, heldOwnToken(), userId, userSecret = storedUserSecret(srv)))
+        parseInvited(status, body).also { list ->
+            mutableMyRoom.update { cur -> if (cur != null && cur.code == myCode) cur.copy(invited = list) else cur }
+        }
     }
 
     suspend fun revoke(userId: String): Result<List<String>> = roomCall {
-        val (status, body) = call(revokeRequest(currentServer(), heldOwnToken(), userId, userSecret = storedUserSecret()))
-        parseInvited(status, body).also { list -> mutableMyRoom.update { it?.copy(invited = list) } }
+        val srv = currentServer(); val myCode = mutableMyRoom.value?.code
+        val (status, body) = call(revokeRequest(srv, heldOwnToken(), userId, userSecret = storedUserSecret(srv)))
+        parseInvited(status, body).also { list ->
+            mutableMyRoom.update { cur -> if (cur != null && cur.code == myCode) cur.copy(invited = list) else cur }
+        }
     }
 
     private fun currentServer(): String = mutableState.value.server ?: server()
@@ -563,9 +617,18 @@ object Together {
     private fun heldOwnToken(): String? =
         if (mutableState.value.permanent && mutableState.value.isHost) token else null
 
-    private suspend fun <T> roomCall(block: suspend () -> T): Result<T> = runCatching { block() }.onFailure {
-        if (it is CancellationException) throw it
-        Log.w(TAG, "room call failed: ${(it as? TogetherException)?.code ?: it.javaClass.simpleName}")
+    private suspend fun <T> roomCall(block: suspend () -> T): Result<T> {
+        var result = runCatching { block() }
+        val failure = result.exceptionOrNull() as? TogetherException
+        // Registration may simply not have landed yet when the user tapped: register once and retry.
+        if (registerFailed && (failure?.code == "bad_secret" || failure?.code == "unauthorized")) {
+            register()
+            result = runCatching { block() }
+        }
+        return result.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "room call failed: ${(it as? TogetherException)?.code ?: it.javaClass.simpleName}")
+        }
     }
 
     /** Lets [knockUserId] into the room this device hosts, or turns them away. The card goes only on success/no_knock. */
@@ -801,7 +864,7 @@ object Together {
                             is KnockResult.Pending -> {
                                 if (answer.knockSecret.isNotBlank()) {
                                     knockSecretStored = answer.knockSecret
-                                    prefs.edit { putString(KEY_KNOCK_SECRET, answer.knockSecret) }
+                                    prefs.edit { putString(KEY_KNOCK_SECRET, answer.knockSecret); putString(KEY_KNOCK_CODE, mutableKnocking.value) }
                                 }
                                 val gen = bumpPollGeneration()
                                 mutableKnocking.value = code
@@ -1023,6 +1086,7 @@ object Together {
     private const val KEY_PERMANENT = "room_permanent"
     private const val KEY_USER_SECRET = "user_secret"
     private const val KEY_KNOCK_SECRET = "knock_secret"
+    private const val KEY_KNOCK_CODE = "knock_code"
     private const val KNOCK_POLL_MS = 3_000L
     private const val MAX_NAME = 40
     const val MAX_ROOM_NAME = 48
@@ -1065,14 +1129,20 @@ internal fun botStopBody(): JsonObject = buildJsonObject { }
 internal fun botVolumeBody(percent: Int): JsonObject = buildJsonObject { put("percent", percent.coerceIn(0, 100)) }
 internal fun botMuteBody(muted: Boolean): JsonObject = buildJsonObject { put("muted", muted) }
 
-/** Bot volume/mute as GET /state answers it. */
-data class BotState(val volume: Int = 80, val muted: Boolean = false)
+/** Bot volume/mute and whether it is following a room, as GET /state answers it. */
+data class BotState(
+    val volume: Int = 80, val muted: Boolean = false,
+    val following: Boolean = false, val connected: Boolean = false, val channelName: String = "",
+)
 
 internal fun parseBotState(body: String): BotState {
     val obj = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return BotState()
     val vol = obj["volume"]?.jsonPrimitive?.content?.toIntOrNull() ?: obj["percent"]?.jsonPrimitive?.content?.toIntOrNull() ?: 80
     val muted = obj["muted"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
-    return BotState(vol.coerceIn(0, 100), muted)
+    val following = obj["following"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+    val connected = obj["connected"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+    val channel = obj["channelName"]?.jsonPrimitive?.content.orEmpty()
+    return BotState(vol.coerceIn(0, 100), muted, following, connected, channel)
 }
 
 /** Null for a 2xx; otherwise the refusal, with the API's `{"error": ...}` as its message when it sent one. */

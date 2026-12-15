@@ -31,8 +31,6 @@
     <string name="together_my_room">La tua stanza</string>
     <string name="together_my_room_note">La tua stanza permanente. Sempre lì — gli amici la trovano da te, nessun codice necessario.</string>
     <string name="together_enter_my_room">Entra nella tua stanza</string>
-    <string name="together_open_my_room">Apri la tua stanza</string>
-    <string name="together_policy_manage_note">Apri la tua stanza per scegliere chi può entrare.</string>
     <string name="together_policy_public">Pubblica</string>
     <string name="together_policy_ask">Su richiesta</string>
     <string name="together_policy_private">Privata</string>
@@ -52,4 +50,17 @@
     <string name="together_knock_wants_in">%1$s vuole entrare</string>
     <string name="together_admit">Fai entrare</string>
     <string name="together_deny">Rifiuta</string>
+    <string name="together_link_copied">Link copiato</string>
+    <string name="together_solo_note">Sei solo qui — la musica suona solo su questo telefono. Chi si unisce si sincronizza con essa.</string>
+    <string name="together_just_you">Solo tu</string>
+    <string name="together_you_host_solo">Sei l’host — solo tu qui, musica su questo telefono.</string>
+    <string name="together_appear_as">Apparirai come %s</string>
+    <string name="together_tap_again">Tocca ancora per confermare</string>
+    <string name="together_end_note">Ferma la riproduzione e rimuove tutti. La tua stanza e le sue impostazioni restano.</string>
+    <string name="together_bot_on">Il bot sta seguendo questa stanza.</string>
+    <string name="together_bot_off">Il bot non è in questa stanza.</string>
+    <string name="together_bot_host_only">Solo l’host può avviare il bot di Discord.</string>
+    <string name="together_on_server">Su %s</string>
+    <string name="together_room_setting_up">Preparazione della tua stanza…</string>
+    <string name="together_retry">Riprova</string>
 </resources>

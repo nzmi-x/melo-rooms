@@ -696,13 +696,29 @@ private fun OverlayPanelAction(label: String, icon: @Composable () -> Unit, onCl
 @Composable
 private fun TogetherTopButton() {
     val room by `in`.melo.together.Together.state.collectAsState()
+    val knocks by `in`.melo.together.Together.pendingKnocks.collectAsState()
     IconButton(onClick = `in`.melo.presentation.screens.TogetherUi::show, modifier = Modifier.size(48.dp)) {
         Box {
             Icon(meloPainter(R.drawable.rounded_group_24), stringResource(R.string.together_title))
-            if (room.inRoom) Box(
-                Modifier.align(Alignment.TopEnd).size(9.dp)
-                    .background(androidx.compose.ui.graphics.Color(0xFF34C759), androidx.compose.foundation.shape.CircleShape),
-            )
+            when {
+                // Somebody is at the door: a count the host cannot miss, knock answered or not.
+                knocks.isNotEmpty() -> Box(
+                    Modifier.align(Alignment.TopEnd).size(16.dp)
+                        .background(androidx.compose.ui.graphics.Color(0xFFFF3B30), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Text(
+                        knocks.size.toString(),
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    )
+                }
+                room.inRoom -> Box(
+                    Modifier.align(Alignment.TopEnd).size(9.dp)
+                        .background(androidx.compose.ui.graphics.Color(0xFF34C759), androidx.compose.foundation.shape.CircleShape),
+                )
+            }
         }
     }
 }

@@ -31,8 +31,6 @@
     <string name="together_my_room">Dein Raum</string>
     <string name="together_my_room_note">Dein dauerhafter Raum. Immer da — Freunde finden ihn über dich, kein Code nötig.</string>
     <string name="together_enter_my_room">Deinen Raum betreten</string>
-    <string name="together_open_my_room">Deinen Raum öffnen</string>
-    <string name="together_policy_manage_note">Öffne deinen Raum, um festzulegen, wer hereinkommt.</string>
     <string name="together_policy_public">Öffentlich</string>
     <string name="together_policy_ask">Anfragen</string>
     <string name="together_policy_private">Privat</string>
@@ -52,4 +50,17 @@
     <string name="together_knock_wants_in">%1$s möchte beitreten</string>
     <string name="together_admit">Einlassen</string>
     <string name="together_deny">Ablehnen</string>
+    <string name="together_link_copied">Link kopiert</string>
+    <string name="together_solo_note">Nur du bist hier — die Musik läuft nur auf diesem Telefon. Wer beitritt, synchronisiert sich hiermit.</string>
+    <string name="together_just_you">Nur du</string>
+    <string name="together_you_host_solo">Du bist der Host — nur du hier, Musik läuft auf diesem Telefon.</string>
+    <string name="together_appear_as">Du erscheinst als %s</string>
+    <string name="together_tap_again">Nochmal tippen zum Bestätigen</string>
+    <string name="together_end_note">Stoppt die Wiedergabe und entfernt alle. Dein Raum und seine Einstellungen bleiben.</string>
+    <string name="together_on_server">Auf %s</string>
+    <string name="together_room_setting_up">Dein Raum wird eingerichtet…</string>
+    <string name="together_bot_on">Der Bot folgt diesem Raum.</string>
+    <string name="together_bot_off">Der Bot ist nicht in diesem Raum.</string>
+    <string name="together_bot_host_only">Nur der Host kann den Discord-Bot starten.</string>
+    <string name="together_retry">Wiederholen</string>
 </resources>
