@@ -492,16 +492,28 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
-    // The room's Discord bot. Shown to everyone in the room; the server takes these from the host only and
-    // answers anyone else with an error, which the sheet's notice already shows.
+    // The room's Discord bot, reached directly over its control API (so Start works before the bot is in the
+    // party). Off when this build has no BOT_CONTROL_URL/BOT_CONTROL_TOKEN, and for anyone but the host (the API
+    // has no idea who is host, so the sheet keeps the section note true). A refusal shows under the controls.
     Section(stringResource(R.string.together_bot_section), subtitle = stringResource(R.string.together_bot_section_note)) {
+        val botEnabled = Together.botControlConfigured && room.isHost
         var botVolume by remember { mutableIntStateOf(BOT_DEFAULT_VOLUME) }
         var botMuted by remember { mutableStateOf(false) }
+        var botBusy by remember { mutableStateOf(false) }
+        var botError by remember { mutableStateOf<String?>(null) }
+        fun bot(call: suspend () -> Result<Unit>, undo: () -> Unit = {}) {
+            botError = null
+            scope.launch {
+                call().onFailure { undo(); botError = it.message ?: context.getString(R.string.together_unreachable) }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
             MeloButton(stringResource(R.string.together_bot_start), style = MeloButtonStyle.Tonal, modifier = Modifier.weight(1f),
-                onClick = { Together.botStart() })
+                enabled = botEnabled && !botBusy && code.isNotBlank(),
+                onClick = { botBusy = true; bot({ Together.botHttpStart(code).also { botBusy = false } }) })
             MeloButton(stringResource(R.string.together_bot_stop), style = MeloButtonStyle.Tonal, modifier = Modifier.weight(1f),
-                onClick = { Together.botStop() })
+                enabled = botEnabled && !botBusy,
+                onClick = { botBusy = true; bot({ Together.botHttpStop().also { botBusy = false } }) })
         }
         MeloGroupedList {
             Column(Modifier.fillMaxWidth().padding(horizontal = MeloLayout.Space4, vertical = MeloLayout.Space3)) {
@@ -511,20 +523,24 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
                     Text(stringResource(R.string.together_bot_volume_value, botVolume), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondaryLabel)
                 }
-                // One frame when the finger lifts, not one per pixel of drag.
+                // One request when the finger lifts, not one per pixel of drag.
                 MeloSlider(
                     value = botVolume.toFloat(),
                     onValueChange = { botVolume = it.roundToInt().coerceIn(0, 100) },
                     valueRange = 0f..100f,
-                    onValueChangeFinished = { Together.botVolume(botVolume) },
+                    onValueChangeFinished = { val percent = botVolume; bot({ Together.botHttpVolume(percent) }) },
+                    enabled = botEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            ToggleRow(stringResource(R.string.together_bot_mute), stringResource(R.string.together_bot_mute_note), botMuted) {
-                botMuted = it
-                Together.botMute(it)
+            ToggleRow(stringResource(R.string.together_bot_mute), stringResource(R.string.together_bot_mute_note), botMuted,
+                enabled = botEnabled) { muted ->
+                val before = botMuted
+                botMuted = muted
+                bot({ Together.botHttpMute(muted) }, undo = { botMuted = before })
             }
         }
+        botError?.let { ErrorNote(it) }
     }
 
     if (room.isHost) {
@@ -676,16 +692,16 @@ private fun Section(title: String, subtitle: String? = null, content: @Composabl
 }
 
 @Composable
-private fun ToggleRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(title: String, note: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = MeloLayout.Space4, vertical = MeloLayout.Space3),
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = MeloLayout.Space4, vertical = MeloLayout.Space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = MeloLayout.Space3)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.label)
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondaryLabel)
         }
-        MeloSwitch(checked = checked, onCheckedChange = null)
+        MeloSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -371,13 +371,38 @@ object Together {
         scope.launch { delay(END_GRACE_MS); membershipMutex.withLock { if (mutableState.value.inRoom) leaveQuietly() } }
     }
 
-    /** The room's Discord bot. The host only; the server says so to anyone else. */
-    fun botStart() = send(botStartFrame())
-    fun botStop() = send(botStopFrame())
-    fun botVolume(percent: Int) = send(botVolumeFrame(percent))
-    fun botMute(muted: Boolean) = send(botMuteFrame(muted))
+    private fun control(action: String, body: JsonObjectBuilder.() -> Unit) = send(buildJsonObject {
+        put("type", "control"); put("action", action); body()
+    })
 
-    private fun control(action: String, body: JsonObjectBuilder.() -> Unit) = send(controlFrame(action, body))
+    // ------------------------------------------------------------------------- the Discord bot --
+
+    /** True when this build knows where the bot's control API is (BOT_CONTROL_URL and its token in local.properties). */
+    val botControlConfigured: Boolean get() = botConfigured(BuildConfig.BOT_CONTROL_URL, BuildConfig.BOT_CONTROL_TOKEN)
+
+    /** Makes the bot follow party [code] in its configured voice channel. Reaches the bot directly, so it works before the bot is in the party. */
+    suspend fun botHttpStart(code: String): Result<Unit> = botCall("start", botStartBody(code))
+    /** Silences the bot; it stays in the party and in voice. */
+    suspend fun botHttpStop(): Result<Unit> = botCall("stop", botStopBody())
+    suspend fun botHttpVolume(percent: Int): Result<Unit> = botCall("volume", botVolumeBody(percent))
+    suspend fun botHttpMute(muted: Boolean): Result<Unit> = botCall("mute", botMuteBody(muted))
+
+    private suspend fun botCall(path: String, body: JsonObject): Result<Unit> {
+        val request = botRequest(BuildConfig.BOT_CONTROL_URL, BuildConfig.BOT_CONTROL_TOKEN, path, body)
+            ?: return Result.failure(TogetherException(BOT_NOT_CONFIGURED, "The bot's control address is not set in this build."))
+        return runCatching {
+            val response = http.post(request.url) {
+                contentType(ContentType.Application.Json)
+                request.headers.forEach { (name, value) -> header(name, value) }
+                setBody(request.body)
+            }
+            botFailure(response.status.value, runCatching { response.bodyAsText() }.getOrDefault(""))?.let { throw it }
+            Unit
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "bot $path failed: ${(it as? TogetherException)?.code ?: it.javaClass.simpleName}")
+        }
+    }
 
     private fun send(frame: JsonObject) {
         val live = session ?: return
@@ -667,16 +692,34 @@ object Together {
     private const val RESTORE_WINDOW_MS = 12L * 60 * 60 * 1000
 }
 
-/** A control frame as the server reads it: `{"type":"control","action":action, ...body}`. */
-internal fun controlFrame(action: String, body: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
-    put("type", "control"); put("action", action); body()
+// ---------------------------------------------------------------- bot control API: pure seams --
+
+/** The header the bot's control API reads its token from. */
+internal const val BOT_TOKEN_HEADER = "X-Bot-Token"
+internal const val BOT_NOT_CONFIGURED = "bot_not_configured"
+
+/** One call to the bot's control API, fully built before anything touches the network. */
+internal data class BotRequest(val url: String, val headers: Map<String, String>, val body: String)
+
+internal fun botConfigured(baseUrl: String, token: String): Boolean = baseUrl.isNotBlank() && token.isNotBlank()
+
+/** `{base}/{path}` with the token header, or null when the build has no address or token (then nothing is sent). */
+internal fun botRequest(baseUrl: String, token: String, path: String, body: JsonObject): BotRequest? {
+    if (!botConfigured(baseUrl, token)) return null
+    return BotRequest("${baseUrl.trim().trimEnd('/')}/${path.trimStart('/')}", mapOf(BOT_TOKEN_HEADER to token.trim()), body.toString())
 }
 
-private fun botFrame(botAction: String, body: JsonObjectBuilder.() -> Unit = {}): JsonObject =
-    controlFrame("bot") { put("botAction", botAction); body() }
+internal fun botStartBody(code: String): JsonObject = buildJsonObject { put("code", code.trim().uppercase()) }
+internal fun botStopBody(): JsonObject = buildJsonObject { }
+/** The bot's volume, held to its 0..100. */
+internal fun botVolumeBody(percent: Int): JsonObject = buildJsonObject { put("percent", percent.coerceIn(0, 100)) }
+internal fun botMuteBody(muted: Boolean): JsonObject = buildJsonObject { put("muted", muted) }
 
-internal fun botStartFrame(): JsonObject = botFrame("start")
-internal fun botStopFrame(): JsonObject = botFrame("stop")
-/** The bot's volume, held to the server's 0..100. */
-internal fun botVolumeFrame(percent: Int): JsonObject = botFrame("volume") { put("percent", percent.coerceIn(0, 100)) }
-internal fun botMuteFrame(muted: Boolean): JsonObject = botFrame("mute") { put("muted", muted) }
+/** Null for a 2xx; otherwise the refusal, with the API's `{"error": ...}` as its message when it sent one. */
+internal fun botFailure(status: Int, body: String): Together.TogetherException? {
+    if (status in 200..299) return null
+    val said = runCatching { Json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+        ?.takeIf(String::isNotBlank)?.take(200)
+    val code = if (status == 401) "bot_unauthorized" else "bot_http_$status"
+    return Together.TogetherException(code, "The bot said $status${said?.let { ": $it" }.orEmpty()}.", status)
+}

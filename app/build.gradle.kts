@@ -63,6 +63,11 @@ android {
         // otherwise (like the keys above). Users can set their own in the app.
         val togetherServer = scrobbleKey("TOGETHER_SERVER").ifBlank { "https://melo-together.onrender.com" }
         buildConfigField("String", "TOGETHER_SERVER", "\"$togetherServer\"")
+        // The Discord bot's control API (its loopback HTTP port, reached however the operator exposes it) and the
+        // X-Bot-Token it wants. local.properties only; empty = the room sheet's bot controls are off.
+        fun javaString(value: String) = value.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "BOT_CONTROL_URL", "\"${javaString(scrobbleKey("BOT_CONTROL_URL").trim())}\"")
+        buildConfigField("String", "BOT_CONTROL_TOKEN", "\"${javaString(scrobbleKey("BOT_CONTROL_TOKEN").trim())}\"")
         buildConfigField("boolean", "IS_TV", "false")
         buildConfigField("boolean", "IS_ISLAND", "false")
     }
