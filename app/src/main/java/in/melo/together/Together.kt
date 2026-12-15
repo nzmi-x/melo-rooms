@@ -541,20 +541,31 @@ object Together {
         return parseKnock(status, body)
     }
 
-    /** Changes who may come into this install's room. Needs this device to be hosting a room. */
-    suspend fun setPolicy(policy: String): Result<String> = hostCall { server, held ->
-        val (status, body) = call(policyRequest(server, held, policy))
+    /** Changes who may come into this install's room. The room is always there: the owner's secret suffices, no live party needed. */
+    suspend fun setPolicy(policy: String): Result<String> = roomCall {
+        val (status, body) = call(policyRequest(currentServer(), heldOwnToken(), policy, userSecret = storedUserSecret()))
         parsePolicy(status, body).also { set -> mutableMyRoom.update { it?.copy(policy = set) } }
     }
 
-    suspend fun invite(userId: String): Result<List<String>> = hostCall { server, held ->
-        val (status, body) = call(inviteRequest(server, held, userId))
+    suspend fun invite(userId: String): Result<List<String>> = roomCall {
+        val (status, body) = call(inviteRequest(currentServer(), heldOwnToken(), userId, userSecret = storedUserSecret()))
         parseInvited(status, body).also { list -> mutableMyRoom.update { it?.copy(invited = list) } }
     }
 
-    suspend fun revoke(userId: String): Result<List<String>> = hostCall { server, held ->
-        val (status, body) = call(revokeRequest(server, held, userId))
+    suspend fun revoke(userId: String): Result<List<String>> = roomCall {
+        val (status, body) = call(revokeRequest(currentServer(), heldOwnToken(), userId, userSecret = storedUserSecret()))
         parseInvited(status, body).also { list -> mutableMyRoom.update { it?.copy(invited = list) } }
+    }
+
+    private fun currentServer(): String = mutableState.value.server ?: server()
+
+    /** The bearer token only counts while hosting the permanent room it belongs to; the secret path needs none. */
+    private fun heldOwnToken(): String? =
+        if (mutableState.value.permanent && mutableState.value.isHost) token else null
+
+    private suspend fun <T> roomCall(block: suspend () -> T): Result<T> = runCatching { block() }.onFailure {
+        if (it is CancellationException) throw it
+        Log.w(TAG, "room call failed: ${(it as? TogetherException)?.code ?: it.javaClass.simpleName}")
     }
 
     /** Lets [knockUserId] into the room this device hosts, or turns them away. The card goes only on success/no_knock. */
@@ -574,7 +585,7 @@ object Together {
         val current = mutableState.value
         val server = current.server
         val held = token
-        if (server == null || held == null) throw TogetherException("not_hosting", "Open your room first.")
+        if (server == null || held == null) throw TogetherException("not_hosting", "Not hosting a room.")
         block(server, held)
     }.onFailure {
         if (it is CancellationException) throw it

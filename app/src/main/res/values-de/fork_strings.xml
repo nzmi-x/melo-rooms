@@ -29,7 +29,8 @@
     <string name="together_knock_waiting">Warte auf den Host…</string>
     <string name="together_knock_cancel">Abbrechen</string>
     <string name="together_my_room">Dein Raum</string>
-    <string name="together_my_room_note">Dein dauerhafter Raum. Sein Code ändert sich nie.</string>
+    <string name="together_my_room_note">Dein dauerhafter Raum. Immer da — Freunde finden ihn über dich, kein Code nötig.</string>
+    <string name="together_enter_my_room">Deinen Raum betreten</string>
     <string name="together_open_my_room">Deinen Raum öffnen</string>
     <string name="together_policy_manage_note">Öffne deinen Raum, um festzulegen, wer hereinkommt.</string>
     <string name="together_policy_public">Öffentlich</string>

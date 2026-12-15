@@ -181,8 +181,23 @@ func handleFriends(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]interface{}{"friends": friends})
 }
 
-// roomHost requires permanent party, owner, host member.
+// roomHost requires permanent party, owner, host member — or the owner's own secret, which
+// identifies the room without any live party (policy managed from the lobby before entering).
 func roomHost(w http.ResponseWriter, r *http.Request) (string, permanent.Room, bool) {
+	if presented := r.Header.Get("X-User-Secret"); presented != "" {
+		for _, e := range registry.Entries() {
+			if validUserSecret(e.UserId, presented) {
+				room, ok := registry.Room(e.UserId)
+				if !ok {
+					jsonError(w, http.StatusNotFound, "no_room", "You have no permanent room yet.")
+					return "", permanent.Room{}, false
+				}
+				return e.UserId, room, true
+			}
+		}
+		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
+		return "", permanent.Room{}, false
+	}
 	token := parseBearerToken(r)
 	if token == "" {
 		jsonError(w, http.StatusUnauthorized, "unauthorized", "Missing bearer token.")

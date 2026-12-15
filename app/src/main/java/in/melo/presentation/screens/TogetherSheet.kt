@@ -641,9 +641,9 @@ private fun moveInHostQueue(model: MeloModel, id: String, by: Int) {
 // --------------------------------------------------------------------------- permanent rooms --
 
 /**
- * "Your room" and "Friends". The server only lets the host of this install's room change it, so the
- * policy and invites are live while this device hosts it ([inOwnRoom]); on the start page the card
- * opens the room instead. Friends are knocked on from the start page only: from inside a room a tap
+ * "Your room" and "Friends". The room is always there (no code to open or share): policy and
+ * invites are managed with the owner's secret from anywhere, and on the start page a tap on the
+ * room enters it. Friends are knocked on from the start page only: from inside a room a tap
  * would leave it.
  */
 @Composable
@@ -656,7 +656,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
     var loaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val canManage = inOwnRoom && room.isHost && mine?.code == room.code
+    val canManage = mine != null
 
     suspend fun refresh() {
         error = null
@@ -683,15 +683,16 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
     mine?.let { my ->
         Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
             if (!inOwnRoom) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space3)) {
-                    CodeBadge(my.code)
-                    MeloButton(stringResource(R.string.together_open_my_room), style = MeloButtonStyle.Tonal, size = MeloButtonSize.Medium,
-                        enabled = !busy, modifier = Modifier.weight(1f),
-                        onClick = {
+                Text(
+                    stringResource(R.string.together_enter_my_room),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(MeloLayout.PillShape)
+                        .clickable(enabled = !busy) {
                             busy = true; error = null
                             scope.launch { Together.knock(my.code).onFailure(::failed); busy = false }
-                        })
-                }
+                        }
+                        .padding(MeloLayout.Space2),
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
                 RoomPolicy.ALL.forEach { policy ->
@@ -757,7 +758,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
                         }
                     },
                     onCancel = Together::cancelKnock,
-                    // Invites only matter, and only work, while this device hosts its private room.
+                    // Invites only matter for a private room; they work from the lobby too (owner secret).
                     inviteLabel = if (canManage && mine?.policy == RoomPolicy.PRIVATE)
                         stringResource(if (invited) R.string.together_revoke else R.string.together_invite) else null,
                     onInvite = {

@@ -29,7 +29,8 @@
     <string name="together_knock_waiting">In attesa dell\'host…</string>
     <string name="together_knock_cancel">Annulla</string>
     <string name="together_my_room">La tua stanza</string>
-    <string name="together_my_room_note">La tua stanza permanente. Il suo codice non cambia mai.</string>
+    <string name="together_my_room_note">La tua stanza permanente. Sempre lì — gli amici la trovano da te, nessun codice necessario.</string>
+    <string name="together_enter_my_room">Entra nella tua stanza</string>
     <string name="together_open_my_room">Apri la tua stanza</string>
     <string name="together_policy_manage_note">Apri la tua stanza per scegliere chi può entrare.</string>
     <string name="together_policy_public">Pubblica</string>

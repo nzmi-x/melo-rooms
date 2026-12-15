@@ -29,7 +29,8 @@
     <string name="together_knock_waiting">Esperando al anfitrión…</string>
     <string name="together_knock_cancel">Cancelar</string>
     <string name="together_my_room">Tu sala</string>
-    <string name="together_my_room_note">Tu sala permanente. Su código nunca cambia.</string>
+    <string name="together_my_room_note">Tu sala permanente. Siempre ahí: tus amigos la encuentran por ti, sin código.</string>
+    <string name="together_enter_my_room">Entrar a tu sala</string>
     <string name="together_open_my_room">Abrir tu sala</string>
     <string name="together_policy_manage_note">Abre tu sala para elegir quién puede entrar.</string>
     <string name="together_policy_public">Pública</string>

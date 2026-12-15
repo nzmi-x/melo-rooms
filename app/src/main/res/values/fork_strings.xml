@@ -29,9 +29,10 @@
     <string name="together_knock_waiting">Waiting for host…</string>
     <string name="together_knock_cancel">Cancel</string>
     <string name="together_my_room">Your room</string>
-    <string name="together_my_room_note">Your permanent room. Its code never changes.</string>
+    <string name="together_my_room_note">Your permanent room. Always there — friends find it by you, no code needed.</string>
     <string name="together_open_my_room">Open your room</string>
-    <string name="together_policy_manage_note">Open your room to change who can come in.</string>
+    <string name="together_enter_my_room">Enter your room</string>
+    <string name="together_policy_manage_note">Your room is still being set up.</string>
     <string name="together_policy_public">Public</string>
     <string name="together_policy_ask">Ask</string>
     <string name="together_policy_private">Private</string>

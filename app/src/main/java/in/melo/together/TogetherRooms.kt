@@ -50,14 +50,14 @@ internal fun registerRequest(server: String, join: JoinRequest, userSecret: Stri
 internal fun friendsRequest(server: String, userId: String, userSecret: String? = null): RoomRequest =
     RoomRequest("${base(server)}/api/friends?userId=${encode(userId)}", null, null, userSecret = userSecret)
 
-internal fun policyRequest(server: String, token: String, policy: String): RoomRequest =
-    RoomRequest("${base(server)}/api/rooms/mine/policy", token, buildJsonObject { put("policy", policy) }.toString())
+internal fun policyRequest(server: String, token: String?, policy: String, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/rooms/mine/policy", token, buildJsonObject { put("policy", policy) }.toString(), userSecret = userSecret)
 
-internal fun inviteRequest(server: String, token: String, userId: String): RoomRequest =
-    RoomRequest("${base(server)}/api/rooms/mine/invite", token, guestBody(userId).toString())
+internal fun inviteRequest(server: String, token: String?, userId: String, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/rooms/mine/invite", token, guestBody(userId).toString(), userSecret = userSecret)
 
-internal fun revokeRequest(server: String, token: String, userId: String): RoomRequest =
-    RoomRequest("${base(server)}/api/rooms/mine/revoke", token, guestBody(userId).toString())
+internal fun revokeRequest(server: String, token: String?, userId: String, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/rooms/mine/revoke", token, guestBody(userId).toString(), userSecret = userSecret)
 
 private fun guestBody(userId: String): JsonObject = buildJsonObject { put("userId", userId) }
 

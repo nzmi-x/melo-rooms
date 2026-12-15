@@ -75,6 +75,8 @@ internal class TogetherSync(
     private var sentPlaying: Boolean? = null
     private var trackDirty = true
     private var seekDirty = false
+    /** True while the only member is this device (the bot counts as an audience): nothing is mirrored to the server then. */
+    private var wasSolo = false
     private var publishJob: Job? = null
     private var lastHostCheckMs = 0L
 
@@ -187,6 +189,7 @@ internal class TogetherSync(
 
     private fun resetHost() {
         sentQueue = null; sentTrackId = null; sentPlaying = null
+        wasSolo = false
         known.clear()
         trackDirty = true; seekDirty = false
     }
@@ -199,6 +202,10 @@ internal class TogetherSync(
     private fun publish() {
         val room = Together.state.value
         if (!room.isHost || room.connection != Together.Connection.LIVE) return
+        // Alone in the room, mirroring playback to the server buys nobody anything: play locally and
+        // hold the sent-state untouched, so the join of a second member replays the full diff as a resync.
+        if (room.members.size <= 1) { wasSolo = true; return }
+        if (wasSolo) { wasSolo = false; resetHost() }
         val player = session() ?: return
         val index = player.currentMediaItemIndex
         val current = player.currentMediaItem
@@ -250,6 +257,9 @@ internal class TogetherSync(
         lastHostCheckMs = now
         val room = Together.state.value
         if (room.connection != Together.Connection.LIVE || !room.clockSynced) return
+        // Solo: the room clock is stale by design (nothing mirrored), so no drift check against it.
+        if (room.members.size <= 1) { wasSolo = true; return }
+        if (wasSolo) { wasSolo = false; resetHost(); schedulePublish(); return }
         if (sentQueue == null) { schedulePublish(); return }
         val player = session() ?: return
         if (!player.playWhenReady || player.playbackState != Player.STATE_READY || !room.playback.isPlaying) return
