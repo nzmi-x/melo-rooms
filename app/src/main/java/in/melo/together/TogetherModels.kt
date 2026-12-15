@@ -106,6 +106,7 @@ data class RoomSnapshot(
     val playback: RoomPlayback = RoomPlayback(),
     val queue: RoomQueue = RoomQueue(),
     val serverMs: Long = 0,
+    val permanent: Boolean = false,
 )
 
 /** The answer to a create or a join: the code, and this device's key to the room. */
@@ -131,6 +132,7 @@ data class RoomPreview(
     val trackArtist: String? = null,
     val thumbnailUrl: String? = null,
     val members: List<PreviewMember> = emptyList(),
+    val permanent: Boolean = false,
 )
 
 /** A member as a preview shows them: a name and a face, nothing to act on. */
@@ -194,6 +196,7 @@ data class MyRoom(
     val userId: String = "",
     val code: String = "",
     val policy: String = RoomPolicy.ASK,
+    val secret: String = "",
     /** The userIds let into the room while it is private. */
     val invited: List<String> = emptyList(),
 )

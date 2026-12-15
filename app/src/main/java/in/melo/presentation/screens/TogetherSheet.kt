@@ -526,7 +526,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
 
     // The owner hosting its own permanent room manages who may come in, and invites friends while it is private.
     val mine by Together.myRoom.collectAsState()
-    if (room.isHost && mine?.code == code) PermanentRooms(room, inOwnRoom = true)
+    if (room.isHost && (mine?.code == code || room.permanent)) PermanentRooms(room, inOwnRoom = true)
 
     // Silences this phone only: the room, the others in it and the system volume carry on as they are.
     val mutedHere by TogetherMute.muted.collectAsState()
@@ -545,6 +545,13 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         var botMuted by remember { mutableStateOf(false) }
         var botBusy by remember { mutableStateOf(false) }
         var botError by remember { mutableStateOf<String?>(null) }
+        var botPrevVolume by remember { mutableIntStateOf(BOT_DEFAULT_VOLUME) }
+        var botSeeded by remember { mutableStateOf(false) }
+        LaunchedEffect(botEnabled) {
+            if (botEnabled && !botSeeded) {
+                Together.botHttpState().onSuccess { st -> botVolume = st.volume; botMuted = st.muted; botSeeded = true }
+            }
+        }
         fun bot(call: suspend () -> Result<Unit>, undo: () -> Unit = {}) {
             botError = null
             scope.launch {
@@ -572,7 +579,11 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
                     value = botVolume.toFloat(),
                     onValueChange = { botVolume = it.roundToInt().coerceIn(0, 100) },
                     valueRange = 0f..100f,
-                    onValueChangeFinished = { val percent = botVolume; bot({ Together.botHttpVolume(percent) }) },
+                    onValueChangeFinished = {
+                        val percent = botVolume; val before = botPrevVolume
+                        bot({ Together.botHttpVolume(percent) }, undo = { botVolume = before })
+                        botPrevVolume = percent
+                    },
                     enabled = botEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -693,8 +704,19 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
             .onFailure { error = it.message ?: context.getString(R.string.together_unreachable) }
         loaded = true
     }
-    LaunchedEffect(Unit) { refresh() }
+    val serverKey = room.server ?: Together.server()
+    LaunchedEffect(serverKey, room.connection) {
+        if (room.connection == Together.Connection.LIVE || serverKey.isNotBlank()) refresh()
+    }
     fun failed(it: Throwable) { error = it.message ?: context.getString(R.string.together_unreachable) }
+
+    // Manager even when mine is null yet (registration pending): refresh above fills it on LIVE.
+    if (inOwnRoom && room.isHost && room.permanent && mine == null) {
+        Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
+            Text(stringResource(R.string.together_unreachable), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.secondaryLabel)
+        }
+    }
 
     mine?.let { my ->
         Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {

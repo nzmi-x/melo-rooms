@@ -18,7 +18,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
+import java.time.LocalDate
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
@@ -30,6 +34,8 @@ data class MuzoSettings(
     val enabled: Boolean = false,
     /** The `quality` value picked, or null for the add-on's first option. */
     val pickedQuality: String? = null,
+    /** Local date (yyyy-MM-dd) the daily quota ran out, or "" when it has not. */
+    val quotaExhaustedOn: String = "",
 ) {
     val hasKey: Boolean get() = Muzo.isValidKey(apiKey)
     val active: Boolean get() = enabled && hasKey
@@ -82,14 +88,30 @@ object Muzo {
                 apiKey = p.getString("apiKey", null).orEmpty(),
                 enabled = p.getBoolean("enabled", false),
                 pickedQuality = p.getString("quality", null),
+                quotaExhaustedOn = p.getString("quotaExhaustedOn", null).orEmpty(),
             )
             prefs = p
         }
     }
 
+    private val mutableQuotaNotice = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Fires once when the daily quota runs out, for a snackbar. */
+    val quotaNotice: SharedFlow<Unit> = mutableQuotaNotice.asSharedFlow()
+
+    /** True when [settings] already recorded today's quota running out. Pure seam for tests. */
+    fun isQuotaExhaustedToday(settings: MuzoSettings, today: String = LocalDate.now().toString()): Boolean =
+        settings.quotaExhaustedOn == today && today.isNotBlank()
+
+    /** Marks today's quota spent: later Muzo calls are skipped (no retry-sleep) until tomorrow. */
+    fun markQuotaExhausted(today: String = LocalDate.now().toString()) {
+        if (_settings.value.quotaExhaustedOn == today) return
+        save { it.copy(quotaExhaustedOn = today) }
+        mutableQuotaNotice.tryEmit(Unit)
+    }
+
     /** Stands in for an add-on in the resolver while switched on with a key; never stored with the listener's add-ons. */
     fun config(): AddonConfig? {
-        val s = _settings.value.takeIf { it.active } ?: return null
+        val s = _settings.value.takeIf { it.active && !isQuotaExhaustedToday(it) } ?: return null
         return AddonConfig(
             id = ID,
             url = addonUrl(s.apiKey),
@@ -115,6 +137,7 @@ object Muzo {
             putString("apiKey", s.apiKey)
             putBoolean("enabled", s.enabled)
             putString("quality", s.pickedQuality)
+            putString("quotaExhaustedOn", s.quotaExhaustedOn)
         }
     }
 

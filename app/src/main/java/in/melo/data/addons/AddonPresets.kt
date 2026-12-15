@@ -36,6 +36,8 @@ object AddonPresets {
         fun remove(id: String)
         /** Adds an enabled add-on at the head of the list. */
         fun addFirst(url: String, manifest: AddonManifest)
+        /** Sets enabled on [id]; default no-op for doubles that do not model it. */
+        fun setEnabled(id: String, enabled: Boolean) = Unit
     }
 
     /** Scheme and host lowercased, the address as [AddonClient.normalizeBase] keeps it, query and fragment ignored. */
@@ -74,8 +76,14 @@ object AddonPresets {
      * whether it had to be put back. A disabled origin is still there and stays as the listener left it.
      */
     fun ensureOrigin(registry: Registry, log: (String) -> Unit = {}): Boolean {
-        if (registry.installed().any { same(it.url, ORIGIN_URL) }) return false
+        val installed = registry.installed()
+        if (installed.any { same(it.url, ORIGIN_URL) }) return false
+        // Replacing a disabled old-token origin: the replacement stays disabled (user's choice).
+        val replacedDisabled = installed.filter(::isOrigin).any { !it.enabled } && installed.none { it.enabled && isOrigin(it) }
         registry.addFirst(ORIGIN_URL, originManifest)
+        if (replacedDisabled) {
+            registry.installed().firstOrNull { same(it.url, ORIGIN_URL) }?.let { registry.setEnabled(it.id, false) }
+        }
         log("origin add-on was missing; installed it as the first add-on")
         return true
     }
@@ -126,6 +134,7 @@ object AddonPresets {
                 val added = store.add(url, manifest)
                 store.reorder(listOf(added.id) + store.addons.value.map { it.id }.filter { it != added.id })
             }
+            override fun setEnabled(id: String, enabled: Boolean) = store.setEnabled(id, enabled)
         }) { Log.w("MeloAddons", it) }
     }
 }

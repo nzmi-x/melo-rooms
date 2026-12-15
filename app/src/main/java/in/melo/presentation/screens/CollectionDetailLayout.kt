@@ -77,9 +77,10 @@ internal fun CollectionDetailLayout(
     /** Buttons at the bar's right end, over the picture. */
     trailing: @Composable () -> Unit = {},
     /**
-     * Whether the folded bar frosts the rows scrolling under it by recording the list every frame.
-     * Off, the bar is drawn in the page colour and nothing records the list while it moves; the
-     * cover's edge blur stays either way (see [CollectionGlass]).
+     * Whether the folded bar frosts the rows scrolling under it. The page-level backdrop recording
+     * that once recorded the whole list every frame is gone; [liveBackdrop] only toggles the folded
+     * bar's frosted treatment against the page colour, and the cover's edge blur stays either way
+     * (see [CollectionGlass]).
      */
     liveBackdrop: Boolean = true,
     content: LazyListScope.() -> Unit,

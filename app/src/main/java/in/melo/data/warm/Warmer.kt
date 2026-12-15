@@ -107,10 +107,11 @@ class Warmer(
 
     private fun submit(tracks: List<WarmTrack>) {
         if (tracks.isEmpty() || !enabled() || !online()) return
-        val fresh = synchronized(seen) { tracks.filter { it.title.isNotBlank() && seen.add(fingerprint(it)) } }
+        val fresh = synchronized(seen) { tracks.filter { it.title.isNotBlank() && it.artist.isNotBlank() && seen.add(fingerprint(it)) } }
         if (fresh.isEmpty()) return
         scope.launch {
             for (batch in fresh.chunked(BATCH)) {
+                if (!enabled()) break
                 try {
                     api.warm(batch)
                 } catch (e: CancellationException) {

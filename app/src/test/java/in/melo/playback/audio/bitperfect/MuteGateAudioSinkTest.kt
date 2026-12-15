@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import `in`.melo.playback.audio.LocalOutputMute
 import `in`.melo.playback.audio.MuteGateAudioSink
+import `in`.melo.playback.audio.silenceFillByte
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -258,5 +259,11 @@ class MuteGateAudioSinkTest {
         assertFalse("outside a room nothing changes", LocalOutputMute.needsPcmHandoff())
         LocalOutputMute.arm(true); assertTrue(LocalOutputMute.needsPcmHandoff())
         gate.release(); assertFalse("after the rebuild released the old deck", LocalOutputMute.needsPcmHandoff())
+    }
+    @Test fun silenceByteMatchesPcmEncoding() {
+        assertEquals(0x80.toByte(), silenceFillByte(C.ENCODING_PCM_8BIT))
+        assertEquals(0x00.toByte(), silenceFillByte(C.ENCODING_PCM_16BIT))
+        assertEquals(0x00.toByte(), silenceFillByte(C.ENCODING_PCM_FLOAT))
+        assertEquals(0x00.toByte(), silenceFillByte(Format.NO_VALUE))
     }
 }

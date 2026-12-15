@@ -45,8 +45,13 @@ class RoomMute(private val memory: Memory, private val output: Output) {
         output.arm(code != null)
         val remembered = memory.room
         if (remembered != null && remembered != code) memory.room = null
-        output.set(effective(memory.room, code))
+        val want = effective(memory.room, code)
+        if (!output.set(want) && want) memory.room = null
+        else if (!want && memory.room != null && memory.room != code) memory.room = null
     }
+
+    /** Drops the remembered room, so a forced-off mute (encoded stream / refused set) cannot resurrect. */
+    @Synchronized fun clearMemory() { memory.room = null }
 
     /** Asks for the mute on or off in the current room. Returns what it is now; always off outside a room. */
     @Synchronized fun request(on: Boolean): Boolean {
@@ -88,6 +93,9 @@ object TogetherMute {
         val created = RoomMute(memory, output)
         mute = created
         scope.launch { Together.state.map { it.code }.distinctUntilChanged().collect(created::roomChanged) }
+        scope.launch {
+            LocalOutputMute.muted.collect { muted -> if (!muted) created.clearMemory() }
+        }
     }
 
     fun set(on: Boolean): Boolean = mute?.request(on) ?: false

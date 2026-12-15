@@ -155,6 +155,8 @@ fun MeloMain(model: MeloModel, pendingSharedLink: String? = null, onSharedLinkHa
     }
     val noAddonText = stringResource(R.string.lossless_no_addon)
     LaunchedEffect(Unit) { `in`.melo.playback.NoAddonNotice.events.collect { model.showMessage(noAddonText) } }
+    val muzoQuotaText = stringResource(R.string.addons_muzo_quota_exhausted)
+    LaunchedEffect(Unit) { `in`.melo.data.muzo.Muzo.quotaNotice.collect { model.showMessage(muzoQuotaText) } }
     // The saved songs, once known, are warmed on the origin once per launch.
     LaunchedEffect(Unit) {
         model.library.collect { library -> if (!library.loading && library.tracks.isNotEmpty()) `in`.melo.data.warm.WarmHost.sweep(library.tracks) }

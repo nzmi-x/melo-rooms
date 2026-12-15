@@ -69,6 +69,9 @@ object DownloadCenter {
     private var preparation: Pair<String, Job>? = null
     private var sweep: Job? = null
     private val mutableBytes = MutableStateFlow(0L)
+    /** Quality records pending download completion, by track id; written only at STATE_COMPLETED. Lost on process death (acceptable: record absent, not wrong). */
+    private val pendingQuality = java.util.concurrent.ConcurrentHashMap<String, `in`.melo.data.downloads.DownloadQualityRecord>()
+
     /** Bytes actually held by explicit downloads, refreshed once removals have been swept. */
     val storedBytes = mutableBytes.asStateFlow()
 
@@ -127,10 +130,15 @@ object DownloadCenter {
                 }
                 override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
                     publish()
-                    if (download.state == Download.STATE_COMPLETED) scope.launch(Dispatchers.IO) { AudioIndex.get(application).flush() }
+                    if (download.state == Download.STATE_COMPLETED) {
+                        pendingQuality.remove(download.request.id)?.let { rec ->
+                            runCatching { `in`.melo.data.downloads.DownloadQualityStore.get(application).put(download.request.id, rec) }
+                        }
+                        scope.launch(Dispatchers.IO) { AudioIndex.get(application).flush() }
+                    }
                 }
                 override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
-                    decodedTracks.remove(download.request.id); publish(); scheduleSweep()
+                    decodedTracks.remove(download.request.id); pendingQuality.remove(download.request.id); publish(); scheduleSweep()
                 }
             })
             scope.launch { NetworkMonitor.online.collect { online ->
@@ -295,7 +303,8 @@ object DownloadCenter {
             }
             // A user can cancel a collection while it is being prepared.
             if (records.values.any { record -> record.tracks.any { it.id == track.id } }) {
-                recordQuality(context, track.id, addonFile)
+                // Quality is recorded at STATE_COMPLETED, not before the download exists.
+                pendingQuality[track.id] = qualityRecordOf(addonFile)
                 current.addDownload(request)
                 // Wait for the persistent index before selecting the next missing track.
                 withTimeout(5_000) { while (current.downloadIndex.getDownload(track.id) == null) delay(50) }
@@ -307,12 +316,9 @@ object DownloadCenter {
     }
 
     /** What this download is, from what its source stated: only a stated lossless answer is recorded as lossless. */
-    private fun recordQuality(context: Context, trackId: String, addonFile: ResolvedStream?) {
-        runCatching {
-            val policy = `in`.melo.data.downloads.LosslessDownloadPolicy()
-            `in`.melo.data.downloads.DownloadQualityStore.get(context)
-                .put(trackId, `in`.melo.data.downloads.DownloadQualityRecord.of(addonFile?.addonId, policy.qualityOf(addonFile), policy))
-        }
+    private fun qualityRecordOf(addonFile: ResolvedStream?): `in`.melo.data.downloads.DownloadQualityRecord {
+        val policy = `in`.melo.data.downloads.LosslessDownloadPolicy()
+        return `in`.melo.data.downloads.DownloadQualityRecord.of(addonFile?.addonId, policy.qualityOf(addonFile), policy)
     }
 
     /**

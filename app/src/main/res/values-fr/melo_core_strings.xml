@@ -607,6 +607,7 @@
     <string name="addons_muzo_get_key">Obtenir une clé gratuite</string>
     <string name="addons_muzo_key_invalid">Une clé Muzo commence par muzo_. Copiez la clé entière depuis la console.</string>
     <string name="addons_muzo_key_rejected">Muzo Data a refusé cette clé</string>
+    <string name="addons_muzo_quota_exhausted">Le quota quotidien Muzo est épuisé ; Muzo est en pause jusqu’à demain.</string>
     <string name="addons_muzo_quota">Fonctionne · %1$d recherches sur %2$d restantes aujourd’hui</string>
     <string name="addons_muzo_change_key">Changer la clé API</string>
     <string name="addons_muzo_remove_key">Supprimer la clé API</string>

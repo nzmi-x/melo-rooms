@@ -606,6 +606,7 @@
     <string name="addons_muzo_get_key">Get a free key</string>
     <string name="addons_muzo_key_invalid">A Muzo key starts with muzo_. Copy the whole key from the console.</string>
     <string name="addons_muzo_key_rejected">Muzo Data rejected this key</string>
+    <string name="addons_muzo_quota_exhausted">Muzo daily quota is used up; Muzo is paused until tomorrow.</string>
     <string name="addons_muzo_quota">Working · %1$d of %2$d searches left today</string>
     <string name="addons_muzo_change_key">Change API key</string>
     <string name="addons_muzo_remove_key">Remove API key</string>

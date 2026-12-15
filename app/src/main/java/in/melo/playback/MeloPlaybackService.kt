@@ -8,6 +8,7 @@
  */
 package `in`.melo.playback
 
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.Job
@@ -281,8 +282,12 @@ class MeloPlaybackService : MediaLibraryService() {
             // A Together room entered while a bitstream plays: Media3 chose passthrough or offload before the
             // mute gate could refuse it, and only a new renderer chooses again. The output rebuild keeps the
             // queue, track, position and play state.
-            `in`.melo.playback.audio.LocalOutputMute.armed.drop(1).collect {
-                if (`in`.melo.playback.audio.LocalOutputMute.needsPcmHandoff()) requestOutputReconfiguration(rebuild = true)
+            // Combine armed+encoded (distinct): fires also when already armed at subscribe time.
+            combine(
+                `in`.melo.playback.audio.LocalOutputMute.armed,
+                `in`.melo.playback.audio.LocalOutputMute.encoded,
+            ) { armedNow, encodedNow -> armedNow && encodedNow }.distinctUntilChanged().collect { needed ->
+                if (needed) requestOutputReconfiguration(rebuild = true)
             }
         }
         preloader = QueuePreloader(this, player, effectsScope, youtube.recent).also { it.start() }

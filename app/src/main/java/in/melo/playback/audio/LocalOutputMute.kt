@@ -91,6 +91,7 @@ internal class MuteGateAudioSink(
     private val armed: () -> Boolean = { LocalOutputMute.armed.value },
 ) : ForwardingAudioSink(sink) {
     private var pcm = true
+    private var pcmEncoding: Int = C.ENCODING_PCM_16BIT
 
     /** The original buffer the sink has been handed and not yet taken whole: it must keep coming back as that instance. */
     private var forwarded: ByteBuffer? = null
@@ -111,6 +112,7 @@ internal class MuteGateAudioSink(
     }
 
     override fun configure(config: AudioSink.AudioSinkConfig) {
+        pcmEncoding = config.format.pcmEncoding
         pcm = config.format.pcmEncoding != Format.NO_VALUE && config.format.pcmEncoding != C.ENCODING_INVALID
         forget()
         LocalOutputMute.noteEncoded(this, !pcm)
@@ -145,7 +147,10 @@ internal class MuteGateAudioSink(
     }
 
     private fun standIn(buffer: ByteBuffer, presentationTimeUs: Long, count: Int): Boolean {
-        val stand = silence ?: ByteBuffer.allocateDirect(buffer.remaining()).also { silence = it; silenceFor = buffer }
+        val stand = silence ?: ByteBuffer.allocateDirect(buffer.remaining()).also {
+            val f = silenceFillByte(pcmEncoding); while (it.hasRemaining()) it.put(f); it.position(0)
+            silence = it; silenceFor = buffer
+        }
         val before = stand.position()
         val handled = super.handleBuffer(stand, presentationTimeUs, count)
         buffer.position(buffer.position() + (stand.position() - before))
@@ -154,11 +159,20 @@ internal class MuteGateAudioSink(
     }
 
     private fun zero(view: ByteBuffer) {
-        while (view.hasRemaining()) {
-            val n = minOf(view.remaining(), ZEROS.size)
-            view.put(ZEROS, 0, n)
+        val fill = silenceFillByte(pcmEncoding)
+        if (fill == 0.toByte()) {
+            while (view.hasRemaining()) {
+                val n = minOf(view.remaining(), ZEROS.size)
+                view.put(ZEROS, 0, n)
+            }
+        } else {
+            while (view.hasRemaining()) view.put(fill)
         }
     }
 
     private companion object { val ZEROS = ByteArray(4096) }
 }
+
+/** Silence byte for a PCM encoding: 8-bit PCM is unsigned, so silence is 0x80; others are signed/float, silence 0x00. */
+internal fun silenceFillByte(pcmEncoding: Int): Byte =
+    if (pcmEncoding == C.ENCODING_PCM_8BIT) 0x80.toByte() else 0x00

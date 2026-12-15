@@ -44,6 +44,7 @@ object WarmHost {
     private val warmer = Warmer(scope, api, { mutableEnabled.value }, { NetworkMonitor.online.value })
 
     @Synchronized fun init(context: Context) {
+        prefsContext = context.applicationContext
         if (prefs != null) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also {
             mutableEnabled.value = it.getBoolean(KEY_ENABLED, true)
@@ -58,14 +59,29 @@ object WarmHost {
     /** The origin's own status line; null when it cannot say. */
     suspend fun status(): WarmStatus? = api.status()
 
+    /** Warm base follows the origin add-on entry: no warming when it is disabled or removed. */
+    private fun originEnabled(context: Context?): Boolean {
+        val ctx = prefsContext ?: context ?: return true
+        return `in`.melo.data.addons.AddonStore.get(ctx).addons.value.any {
+            it.enabled && `in`.melo.data.addons.AddonPresets.isOrigin(it)
+        }
+    }
+    private var prefsContext: Context? = null
+
     /** A playlist or album page showed [tracks]. */
-    fun opened(tracks: List<Music>) = warmer.opened(tracks.mapNotNull(::warmTrack))
+    fun opened(tracks: List<Music>) {
+        if (!originEnabled(null)) return
+        warmer.opened(tracks.mapNotNull(::warmTrack))
+    }
 
     /** The library's saved songs, once they are known. */
-    fun sweep(saved: List<Music>) = warmer.sweep(saved.mapNotNull(::warmTrack))
+    fun sweep(saved: List<Music>) {
+        if (!originEnabled(null)) return
+        warmer.sweep(saved.mapNotNull(::warmTrack))
+    }
 
-    /** Only a real catalogue track becomes metadata; a playlist row or a device file does not. */
+    /** Only a real catalogue track becomes metadata; a playlist row or a device file does not. Blank artist rows are skipped client-side. */
     fun warmTrack(m: Music): WarmTrack? =
-        if (m.kind != MusicKind.Track || m.isLocalTrack || m.title.isBlank()) null
+        if (m.kind != MusicKind.Track || m.isLocalTrack || m.title.isBlank() || m.subtitle.isBlank()) null
         else WarmTrack(m.title, m.subtitle, m.album, m.durationMs.toLong())
 }

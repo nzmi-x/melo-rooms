@@ -83,6 +83,7 @@ class BackupManager(
                 put("addons", JSONArray(AddonStore.get(app).exportJson()))
                 put("audiobooks", JSONArray(AudiobookProgress.exportJson(app)))
                 history?.let { put("listeningHistory", it.exportJson()) }
+                put("together", togetherSection(app))
             }
             .toString(2)
     }
@@ -111,6 +112,7 @@ class BackupManager(
         val restoredAddons = root.optJSONArray("addons")?.let { AddonStore.get(app).decodeExport(it.toString()) }
         val restoredBooks = root.optJSONArray("audiobooks")?.let { runCatching { AudiobookProgress.decode(it.toString()) }.getOrNull() }
         val restoredHistory = root.optJSONArray("listeningHistory")?.let { list -> history?.decodeExport(list) }
+        val restoredTogether = root.optJSONObject("together")
         // Older backups hold typed queries (strings): only result entries are kept.
         val searches = root.optJSONArray("searchHistory")?.let { list ->
             decodePins(JSONArray((0 until list.length()).mapNotNull { list.optJSONObject(it) }).toString())
@@ -144,7 +146,31 @@ class BackupManager(
                 }
             }
         }
+        restoredTogether?.let { restoreTogether(app, it) }
         searches
+    }
+
+    private fun togetherSection(context: Context): JSONObject {
+        val prefs = context.getSharedPreferences("melo_together", Context.MODE_PRIVATE)
+        return JSONObject()
+            .put("deviceId", prefs.getString("device_id", "") ?: "")
+            .put("server", prefs.getString("server", "") ?: "")
+            .put("nickname", prefs.getString("nickname", "") ?: "")
+    }
+
+    private fun restoreTogether(context: Context, section: JSONObject) {
+        val prefs = context.getSharedPreferences("melo_together", Context.MODE_PRIVATE)
+        val deviceId = section.optString("deviceId")
+        val server = section.optString("server")
+        val nickname = section.optString("nickname")
+        prefs.edit().apply {
+            if (deviceId.isNotBlank()) putString("device_id", deviceId)
+            if (nickname.isNotBlank()) putString("nickname", nickname)
+            apply()
+        }
+        // No tokens/room codes/secrets are ever in a backup; re-register through the normal flow.
+        if (server.isNotBlank()) `in`.melo.together.Together.setServer(server)
+        else if (nickname.isNotBlank()) `in`.melo.together.Together.setNickname(nickname)
     }
 
     private companion object {

@@ -26,16 +26,29 @@ import java.net.URLEncoder
 internal val roomsJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeDefaults = false; explicitNulls = false }
 
 /** One call to the Together server's room API, fully built before anything touches the network. */
-internal data class RoomRequest(val url: String, val bearer: String?, val body: String?)
+internal data class RoomRequest(
+    val url: String, val bearer: String?, val body: String?,
+    val userSecret: String? = null, val knockSecret: String? = null,
+) {
+    /** Headers for this call: the room token, and the per-user / knock secrets when held. */
+    fun headers(): Map<String, String> = buildMap {
+        bearer?.let { put("Authorization", "Bearer $it") }
+        userSecret?.takeIf(String::isNotBlank)?.let { put("X-User-Secret", it) }
+        knockSecret?.takeIf(String::isNotBlank)?.let { put("X-Knock-Secret", it) }
+    }
+}
+
+internal const val USER_SECRET_HEADER = "X-User-Secret"
+internal const val KNOCK_SECRET_HEADER = "X-Knock-Secret"
 
 private fun base(server: String) = server.trim().trimEnd('/')
 private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
 
-internal fun registerRequest(server: String, join: JoinRequest): RoomRequest =
-    RoomRequest("${base(server)}/api/users/register", null, roomsJson.encodeToString(JoinRequest.serializer(), join))
+internal fun registerRequest(server: String, join: JoinRequest, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/users/register", null, roomsJson.encodeToString(JoinRequest.serializer(), join), userSecret = userSecret)
 
-internal fun friendsRequest(server: String, userId: String): RoomRequest =
-    RoomRequest("${base(server)}/api/friends?userId=${encode(userId)}", null, null)
+internal fun friendsRequest(server: String, userId: String, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/friends?userId=${encode(userId)}", null, null, userSecret = userSecret)
 
 internal fun policyRequest(server: String, token: String, policy: String): RoomRequest =
     RoomRequest("${base(server)}/api/rooms/mine/policy", token, buildJsonObject { put("policy", policy) }.toString())
@@ -49,11 +62,11 @@ internal fun revokeRequest(server: String, token: String, userId: String): RoomR
 private fun guestBody(userId: String): JsonObject = buildJsonObject { put("userId", userId) }
 
 /** A knock carries the same body as a join; [rejoinToken] is this device's token when it is already in the room. */
-internal fun knockRequest(server: String, code: String, join: JoinRequest, rejoinToken: String?): RoomRequest =
-    RoomRequest("${base(server)}/api/parties/${code.uppercase()}/knock", rejoinToken, roomsJson.encodeToString(JoinRequest.serializer(), join))
+internal fun knockRequest(server: String, code: String, join: JoinRequest, rejoinToken: String?, userSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/parties/${code.uppercase()}/knock", rejoinToken, roomsJson.encodeToString(JoinRequest.serializer(), join), userSecret = userSecret)
 
-internal fun knockStatusRequest(server: String, code: String, userId: String): RoomRequest =
-    RoomRequest("${base(server)}/api/parties/${code.uppercase()}/knock/status?userId=${encode(userId)}", null, null)
+internal fun knockStatusRequest(server: String, code: String, userId: String, knockSecret: String? = null): RoomRequest =
+    RoomRequest("${base(server)}/api/parties/${code.uppercase()}/knock/status?userId=${encode(userId)}", null, null, knockSecret = knockSecret)
 
 internal fun knockAnswerRequest(server: String, code: String, token: String, knockUserId: String, accept: Boolean): RoomRequest =
     RoomRequest(
@@ -98,12 +111,15 @@ internal fun parseInvited(status: Int, body: String): List<String> {
 /** What a knock came to. A refusal that is no answer of the room's own (no such room, full) is thrown instead. */
 sealed interface KnockResult {
     data class Joined(val membership: RoomMembership) : KnockResult
-    data object Pending : KnockResult
+    data class Pending(val knockSecret: String = "") : KnockResult
     data object Denied : KnockResult
     data object HostOffline : KnockResult
 }
 
-/** Where an earlier knock stands. [Accepted] and [Denied] are said once: the server forgets the knock on reading them. */
+internal fun knockSecretOf(body: String): String =
+    runCatching { roomsJson.parseToJsonElement(body).jsonObject["knockSecret"]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+
+/** Where an earlier knock stands. Accepted/denied are retained until the knock TTL, so re-reading them is safe. */
 sealed interface KnockStatus {
     data object Pending : KnockStatus
     data class Accepted(val membership: RoomMembership) : KnockStatus
@@ -118,7 +134,7 @@ internal fun parseKnock(status: Int, body: String): KnockResult {
     val said = statusOf(body)
     return when {
         isSuccess(status) && said == "joined" -> KnockResult.Joined(roomsJson.decodeFromString(RoomMembership.serializer(), body))
-        isSuccess(status) && said == "pending" -> KnockResult.Pending
+        isSuccess(status) && said == "pending" -> KnockResult.Pending(knockSecretOf(body))
         status == 403 && said == "denied" -> KnockResult.Denied
         status == 409 && said == "host_offline" -> KnockResult.HostOffline
         isSuccess(status) -> throw Together.TogetherException("bad_response", "The Together server sent an unknown answer.", status)
@@ -143,6 +159,25 @@ internal fun addKnock(knocks: List<Knock>, frame: JsonObject): List<Knock> {
     val at = knocks.indexOfFirst { it.userId == userId }
     return if (at < 0) knocks + Knock(userId, name) else knocks.toMutableList().also { it[at] = Knock(userId, name.ifBlank { knocks[at].displayName }) }
 }
+
+/** Knocks from a welcome frame's `knocks[]` (host of a permanent room), deduped by user. */
+internal fun seedKnocks(frameKnocks: List<Knock>): List<Knock> {
+    val out = mutableListOf<Knock>()
+    for (k in frameKnocks) {
+        val at = out.indexOfFirst { it.userId == k.userId }
+        if (at < 0) out += k else out[at] = Knock(k.userId, k.displayName.ifBlank { out[at].displayName })
+    }
+    return out
+}
+
+/** Parse welcome-frame knocks entries; malformed entries are skipped. */
+internal fun knocksFromFrame(frame: JsonObject): List<Knock> = runCatching {
+    frame["knocks"]?.jsonArray?.mapNotNull { el ->
+        val o = el.jsonObject
+        val userId = o["userId"]?.jsonPrimitive?.content?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+        Knock(userId, o["displayName"]?.jsonPrimitive?.content.orEmpty())
+    }.orEmpty()
+}.getOrDefault(emptyList())
 
 /** Knocks no longer waiting once [members] is the room: whoever is in it now came in, by this host's answer or another way. */
 internal fun pruneKnocks(knocks: List<Knock>, members: List<RoomMember>): List<Knock> {

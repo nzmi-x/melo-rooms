@@ -74,7 +74,7 @@ class PermanentRoomsTest {
 
     @Test fun registrationParses() {
         val room = parseMyRoom(200, """{"userId":"me","code":"XYZ234","policy":"ask","invited":["u-bo"]}""")
-        assertEquals(MyRoom("me", "XYZ234", RoomPolicy.ASK, listOf("u-bo")), room)
+        assertEquals(MyRoom("me", "XYZ234", RoomPolicy.ASK, invited = listOf("u-bo")), room)
         // A Go nil slice arrives as null.
         assertEquals(emptyList<String>(), parseMyRoom(200, """{"userId":"me","code":"XYZ234","policy":"private","invited":null}""").invited)
     }
@@ -156,7 +156,7 @@ class PermanentRoomsTest {
         assertTrue(joined is KnockResult.Joined)
         assertEquals("tok", (joined as KnockResult.Joined).membership.token)
         assertEquals("ABC234", joined.membership.code)
-        assertEquals(KnockResult.Pending, parseKnock(200, """{"status":"pending"}"""))
+        assertEquals(KnockResult.Pending(""), parseKnock(200, """{"status":"pending"}"""))
         assertEquals(KnockResult.Denied, parseKnock(403, """{"status":"denied","error":"denied"}"""))
         assertEquals(KnockResult.HostOffline, parseKnock(409, """{"status":"host_offline","error":"host_offline"}"""))
     }
@@ -210,5 +210,53 @@ class PermanentRoomsTest {
         val members = listOf(RoomMember(memberId = "m1", userId = "host"), RoomMember(memberId = "m2", userId = "u-ana"))
         assertEquals(listOf(Knock("u-bo", "Bo")), pruneKnocks(knocks, members))
         assertEquals(emptyList<Knock>(), pruneKnocks(emptyList(), members))
+    }
+
+    @Test fun secretHeadersAreBuiltOnlyWhenHeld() {
+        val req = RoomRequest("https://x", "tok", null, userSecret = "u-secret", knockSecret = "k-secret")
+        assertEquals("Bearer tok", req.headers()["Authorization"])
+        assertEquals("u-secret", req.headers()[USER_SECRET_HEADER])
+        assertEquals("k-secret", req.headers()[KNOCK_SECRET_HEADER])
+        val bare = RoomRequest("https://x", null, null, userSecret = " ", knockSecret = null)
+        assertTrue(bare.headers().isEmpty())
+        val join = JoinRequest(userId = "dev-1", deviceId = "dev-1", displayName = "Me")
+        assertEquals("u-secret", registerRequest(server, join, "u-secret").headers()[USER_SECRET_HEADER])
+        assertEquals("u-secret", knockRequest(server, "ABC234", join, null, "u-secret").headers()[USER_SECRET_HEADER])
+        assertEquals("k-secret", knockStatusRequest(server, "ABC234", "dev-1", "k-secret").headers()[KNOCK_SECRET_HEADER])
+        assertEquals("u-secret", friendsRequest(server, "dev-1", "u-secret").headers()[USER_SECRET_HEADER])
+    }
+
+    @Test fun registrationParsesReturnedSecret() {
+        val room = parseMyRoom(200, """{"userId":"me","code":"XYZ234","policy":"ask","secret":"abc123","invited":[]}""")
+        assertEquals("abc123", room.secret)
+        assertEquals("", parseMyRoom(200, """{"userId":"me","code":"XYZ234","policy":"ask"}""").secret)
+    }
+
+    @Test fun knockPendingCarriesKnockSecret() {
+        val p = parseKnock(200, """{"status":"pending","knockSecret":"ks-1"}""")
+        assertEquals(KnockResult.Pending("ks-1"), p)
+        assertEquals("ks-1", knockSecretOf("""{"knockSecret":"ks-1"}"""))
+        assertEquals("", knockSecretOf("""{"status":"pending"}"""))
+    }
+
+    @Test fun permanentParsesFromWireAndPreviewAndDefaultsFalse() {
+        val snap = roomsJson.decodeFromString(RoomSnapshot.serializer(), """{"code":"ABC234","permanent":true}""")
+        assertTrue(snap.permanent)
+        assertFalse(roomsJson.decodeFromString(RoomSnapshot.serializer(), """{"code":"ABC234"}""").permanent)
+        val prev = roomsJson.decodeFromString(RoomPreview.serializer(), """{"code":"ABC234","permanent":true,"memberCount":2}""")
+        assertTrue(prev.permanent)
+        assertFalse(roomsJson.decodeFromString(RoomPreview.serializer(), """{"code":"ABC234"}""").permanent)
+        val joined = parseKnock(200, """{"status":"joined","code":"ABC234","token":"t","you":{"memberId":"m1","userId":"dev-1"},"party":{"code":"ABC234","permanent":true}}""")
+        assertTrue((joined as KnockResult.Joined).membership.party.permanent)
+    }
+
+    @Test fun welcomeKnocksSeedDeduped() {
+        val frame = buildJsonObject { put("type", "welcome"); put("knocks", kotlinx.serialization.json.buildJsonArray {
+            add(buildJsonObject { put("userId", "u-a"); put("displayName", "Ana") })
+            add(buildJsonObject { put("userId", "u-a"); put("displayName", "Ana B") })
+            add(buildJsonObject { put("displayName", "Ghost") })
+        }) }
+        val seeded = seedKnocks(knocksFromFrame(frame))
+        assertEquals(listOf(Knock("u-a", "Ana B")), seeded)
     }
 }

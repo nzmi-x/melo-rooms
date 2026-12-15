@@ -164,7 +164,10 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                     response.code == 404 -> throw AddonNotFound()
                     response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
                     response.code != 429 -> throw AddonException(AddonProblem.Refused, "HTTP ${response.code}")
-                    attempt >= MAX_RETRIES -> throw AddonUnavailable("rate limited")
+                    attempt >= MAX_RETRIES -> {
+                        if (isMuzoHost(baseUrl)) `in`.melo.data.muzo.Muzo.markQuotaExhausted()
+                        throw AddonUnavailable("rate limited")
+                    }
                     else -> retryAfterMs(response.header("Retry-After"), attempt)
                 }
             }
@@ -174,6 +177,8 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         @Suppress("UNREACHABLE_CODE")
         throw IllegalStateException()
     }
+
+    private fun isMuzoHost(url: String): Boolean = url.startsWith("https://melo-addon.kouzu.in")
 
     private fun retryAfterMs(header: String?, attempt: Int): Long {
         val stated = header?.trim()?.toDoubleOrNull()?.times(1000)?.toLong()

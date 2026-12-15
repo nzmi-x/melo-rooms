@@ -272,8 +272,10 @@ internal class TogetherSync(
         if (added.isEmpty()) return
         val deck = deck() ?: return
         val start = player.currentMediaItemIndex.coerceAtLeast(0)
+        val currentId = deck.currentMediaItem?.mediaId
         for ((position, track) in added) {
-            val before = roomIds.getOrNull(position - 1)?.videoId
+            // Play-next (position 0) follows the current item, not the deck end.
+            val before = if (position == 0) currentId else roomIds.getOrNull(position - 1)?.videoId
             var at = deck.mediaItemCount
             if (before != null) {
                 for (i in start until deck.mediaItemCount) if (deck.getMediaItemAt(i).mediaId == before) { at = i + 1; break }
@@ -365,6 +367,12 @@ internal class TogetherSync(
             val start = if (index >= 0) index else 0
             val items = withContext(Dispatchers.Default) { queue.map { playableItem(context, music(it), queued = !it.fromAutoplay) } }
             val deck = deck() ?: run { loadingId = null; return@launch }
+            // Room moved on while items built: still in same room/track or drop this load.
+            val latest = Together.state.value
+            if (!latest.inRoom || latest.code != room.code || latest.server != room.server || latest.playback.track?.videoId != track.videoId) {
+                if (loadingId == track.videoId) loadingId = null
+                return@launch
+            }
             // Read after the build: the room has moved on while the items were made.
             val startAt = Together.roomPositionMs() ?: room.playback.positionMs
             deck.setMediaItems(items, start, startAt + if (room.playback.isPlaying) seekLeadMs else 0)

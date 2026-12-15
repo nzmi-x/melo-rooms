@@ -34,4 +34,11 @@ class MuzoTest {
         assertTrue(MuzoSettings(apiKey = "muzo_live_abcdEFGH1234", enabled = true).active)
         assertNull(Muzo.config())
     }
+
+    @Test fun quotaExhaustedIsPerDay() {
+        val exhausted = MuzoSettings(apiKey = "muzo_live_abcdEFGH1234", enabled = true, quotaExhaustedOn = "2026-12-15")
+        assertTrue(Muzo.isQuotaExhaustedToday(exhausted, "2026-12-15"))
+        assertFalse(Muzo.isQuotaExhaustedToday(exhausted, "2026-12-16"))
+        assertFalse(Muzo.isQuotaExhaustedToday(MuzoSettings(), "2026-12-15"))
+    }
 }
