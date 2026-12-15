@@ -416,7 +416,19 @@ func handleJoinParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Read before taking the party lock, as handleKnock does: the registry has
+	// its own lock and is never taken while a party is held.
+	invited := false
+	if room, ok := registry.Room(p.OwnerUserId); ok && p.Permanent {
+		invited = room.IsInvited(req.UserId)
+	}
+
 	p.Lock()
+	if code, msg, denied := joinPolicyDenial(p, &req, invited); denied {
+		p.Unlock()
+		jsonError(w, http.StatusForbidden, code, msg)
+		return
+	}
 	// The credential travels in the Authorization header rather than the body: it
 	// is the token this membership was issued, and a device id alone no longer
 	// reclaims it.

@@ -319,6 +319,42 @@ func knockParty(code string) *party.Party {
 	return p
 }
 
+// botUserId is the fixed identity the Discord bot (dj) joins rooms under. It
+// is trusted to enter any permanent room directly, whatever its policy, so
+// the room's host can summon the bot without inviting it first.
+const botUserId = "naz-music"
+
+// joinPolicyDenial decides whether a direct POST /join into [p] must be
+// refused by the room's admission policy. Ordinary rooms have no policy and
+// are never refused here. Called with [p] locked; [invited] is whether the
+// caller is on the room's invite list (read from the registry beforehand).
+//
+// The policy only gates a join that would create a new membership. A device
+// that is already a member goes through Join's rejoin path untouched, which
+// admits it only with the token that membership was issued (and refuses it
+// with rejoin_denied otherwise), so a member is never locked out by policy.
+func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool) (code, msg string, denied bool) {
+	if !p.Permanent {
+		return "", "", false
+	}
+	for _, m := range p.Members {
+		if m.DeviceId == req.DeviceId {
+			return "", "", false
+		}
+	}
+	if req.UserId == p.OwnerUserId || req.UserId == botUserId || p.Policy == party.PolicyPublic {
+		return "", "", false
+	}
+	if p.Policy == party.PolicyPrivate {
+		if invited {
+			return "", "", false
+		}
+		return "denied", "This room is invite only.", true
+	}
+	// Ask, and an empty or unknown policy on a permanent room (fail closed).
+	return "knock_required", "Knock first: POST /api/parties/" + p.Code + "/knock.", true
+}
+
 func admittedWire(status string, p *party.Party, m *party.Member) map[string]interface{} {
 	return map[string]interface{}{
 		"status": status,
