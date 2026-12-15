@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork additions: the lossless origin, warming, the Together room mute, and the room's Discord bot controls. -->
+<!-- Fork additions: the lossless origin, warming, the Together room mute, the room's Discord bot controls, and permanent rooms with friends. -->
 <resources>
     <string name="lossless_no_addon">Nenhum add-on sem perdas configurado: a cópia do YouTube Music é usada</string>
     <string name="addons_origin_note">Origem sem perdas auto-hospedada</string>
@@ -20,4 +20,35 @@
     <string name="together_bot_volume_value">%1$d%%</string>
     <string name="together_bot_mute">Silenciar bot</string>
     <string name="together_bot_mute_note">Silencia o bot no Discord. A sala continua tocando.</string>
+    <!-- Permanent rooms, admission and friends. -->
+    <string name="together_register_failed">Não foi possível se registrar no servidor do Together. As salas continuam funcionando.</string>
+    <string name="together_knock_accepted">O anfitrião deixou você entrar.</string>
+    <string name="together_knock_denied">O anfitrião não deixou você entrar.</string>
+    <string name="together_knock_lapsed">Seu pedido não está mais aguardando.</string>
+    <string name="together_knock_host_offline">O anfitrião está offline. Tente de novo quando ele voltar.</string>
+    <string name="together_knock_waiting">Aguardando o anfitrião…</string>
+    <string name="together_knock_cancel">Cancelar</string>
+    <string name="together_my_room">Sua sala</string>
+    <string name="together_my_room_note">Sua sala permanente. O código dela nunca muda.</string>
+    <string name="together_open_my_room">Abrir sua sala</string>
+    <string name="together_policy_manage_note">Abra sua sala para escolher quem pode entrar.</string>
+    <string name="together_policy_public">Pública</string>
+    <string name="together_policy_ask">Com pedido</string>
+    <string name="together_policy_private">Privada</string>
+    <string name="together_policy_public_note">Qualquer pessoa pode entrar.</string>
+    <string name="together_policy_ask_note">Você deixa cada pessoa entrar.</string>
+    <string name="together_policy_private_note">Só entram as pessoas que você convidar.</string>
+    <string name="together_invited">Convidado</string>
+    <string name="together_friends">Amigos</string>
+    <string name="together_friends_refresh">Atualizar</string>
+    <string name="together_friends_empty">Ainda não há mais ninguém neste servidor.</string>
+    <string name="together_friend_in_room">Em uma sala</string>
+    <string name="together_friend_offline">Offline</string>
+    <string name="together_invite_only">Só com convite</string>
+    <string name="together_invite">Convidar</string>
+    <string name="together_revoke">Revogar</string>
+    <string name="together_knocks">Pedindo para entrar</string>
+    <string name="together_knock_wants_in">%1$s quer entrar</string>
+    <string name="together_admit">Deixar entrar</string>
+    <string name="together_deny">Recusar</string>
 </resources>

@@ -177,3 +177,58 @@ internal data class ApiError(
     @SerialName("error") val code: String = "",
     val message: String = "",
 )
+
+// ------------------------------------------------------------------ permanent rooms and friends --
+
+/** The admission policies a permanent room can have, as the server spells them. */
+object RoomPolicy {
+    const val PUBLIC = "public"
+    const val ASK = "ask"
+    const val PRIVATE = "private"
+    val ALL = listOf(PUBLIC, ASK, PRIVATE)
+}
+
+/** This install's own permanent room, as registration answers it. */
+@Serializable
+data class MyRoom(
+    val userId: String = "",
+    val code: String = "",
+    val policy: String = RoomPolicy.ASK,
+    /** The userIds let into the room while it is private. */
+    val invited: List<String> = emptyList(),
+)
+
+/** What a friend's room is playing; [playing] is false while it is paused. */
+@Serializable
+data class FriendListening(
+    val playing: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+)
+
+/** A friend's permanent room, as the roster shows it to this user. */
+@Serializable
+data class FriendRoom(
+    val code: String = "",
+    val policy: String = RoomPolicy.ASK,
+    /** Whether this user is on the room's invite list. */
+    val invited: Boolean = false,
+    /** Whether the room is up on the server right now. */
+    val live: Boolean = false,
+    val memberCount: Int = 0,
+    val listening: FriendListening? = null,
+)
+
+/** Another registered user, and their room when they have one. */
+@Serializable
+data class Friend(
+    val userId: String,
+    val displayName: String = "",
+    val room: FriendRoom? = null,
+)
+
+@Serializable
+internal data class FriendsPage(val friends: List<Friend> = emptyList())
+
+/** Somebody asking to come into the room this device is in; only the host can answer. */
+data class Knock(val userId: String, val displayName: String = "")

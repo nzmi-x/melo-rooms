@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork additions: the lossless origin, warming, the Together room mute, and the room's Discord bot controls. -->
+<!-- Fork additions: the lossless origin, warming, the Together room mute, the room's Discord bot controls, and permanent rooms with friends. -->
 <resources>
     <string name="lossless_no_addon">Aucun add-on sans perte n\'est configuré : la copie YouTube Music est utilisée</string>
     <string name="addons_origin_note">Origine sans perte auto-hébergée</string>
@@ -20,4 +20,35 @@
     <string name="together_bot_volume_value">%1$d %%</string>
     <string name="together_bot_mute">Couper le bot</string>
     <string name="together_bot_mute_note">Coupe le son du bot sur Discord. La salle continue.</string>
+    <!-- Permanent rooms, admission and friends. -->
+    <string name="together_register_failed">Impossible de s\'inscrire auprès du serveur Together. Les salons fonctionnent toujours.</string>
+    <string name="together_knock_accepted">L\'hôte vous a fait entrer.</string>
+    <string name="together_knock_denied">L\'hôte ne vous a pas fait entrer.</string>
+    <string name="together_knock_lapsed">Votre demande n\'est plus en attente.</string>
+    <string name="together_knock_host_offline">L\'hôte est hors ligne. Réessayez à son retour.</string>
+    <string name="together_knock_waiting">En attente de l\'hôte…</string>
+    <string name="together_knock_cancel">Annuler</string>
+    <string name="together_my_room">Votre salon</string>
+    <string name="together_my_room_note">Votre salon permanent. Son code ne change jamais.</string>
+    <string name="together_open_my_room">Ouvrir votre salon</string>
+    <string name="together_policy_manage_note">Ouvrez votre salon pour choisir qui peut entrer.</string>
+    <string name="together_policy_public">Public</string>
+    <string name="together_policy_ask">Sur demande</string>
+    <string name="together_policy_private">Privé</string>
+    <string name="together_policy_public_note">Tout le monde peut entrer.</string>
+    <string name="together_policy_ask_note">Vous faites entrer chaque personne.</string>
+    <string name="together_policy_private_note">Seules les personnes invitées peuvent entrer.</string>
+    <string name="together_invited">Invité</string>
+    <string name="together_friends">Amis</string>
+    <string name="together_friends_refresh">Actualiser</string>
+    <string name="together_friends_empty">Personne d\'autre n\'est encore sur ce serveur.</string>
+    <string name="together_friend_in_room">Dans un salon</string>
+    <string name="together_friend_offline">Hors ligne</string>
+    <string name="together_invite_only">Sur invitation</string>
+    <string name="together_invite">Inviter</string>
+    <string name="together_revoke">Retirer</string>
+    <string name="together_knocks">Demandent à entrer</string>
+    <string name="together_knock_wants_in">%1$s veut entrer</string>
+    <string name="together_admit">Faire entrer</string>
+    <string name="together_deny">Refuser</string>
 </resources>

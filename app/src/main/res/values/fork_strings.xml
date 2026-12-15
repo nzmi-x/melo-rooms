@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork additions: the lossless origin, warming, the Together room mute, and the room's Discord bot controls. -->
+<!-- Fork additions: the lossless origin, warming, the Together room mute, the room's Discord bot controls, and permanent rooms with friends. -->
 <resources>
     <string name="lossless_no_addon">No lossless add-on is set up, so the YouTube Music copy is used</string>
     <string name="addons_origin_note">Self-hosted lossless origin</string>
@@ -20,4 +20,35 @@
     <string name="together_bot_volume_value">%1$d%%</string>
     <string name="together_bot_mute">Mute bot</string>
     <string name="together_bot_mute_note">Silences the bot in Discord. The room keeps playing.</string>
+    <!-- Permanent rooms, admission and friends. -->
+    <string name="together_register_failed">Couldn\'t register with the Together server. Rooms still work.</string>
+    <string name="together_knock_accepted">The host let you in.</string>
+    <string name="together_knock_denied">The host didn\'t let you in.</string>
+    <string name="together_knock_lapsed">Your request to join is no longer waiting.</string>
+    <string name="together_knock_host_offline">The host is offline. Try again when they\'re back.</string>
+    <string name="together_knock_waiting">Waiting for host…</string>
+    <string name="together_knock_cancel">Cancel</string>
+    <string name="together_my_room">Your room</string>
+    <string name="together_my_room_note">Your permanent room. Its code never changes.</string>
+    <string name="together_open_my_room">Open your room</string>
+    <string name="together_policy_manage_note">Open your room to change who can come in.</string>
+    <string name="together_policy_public">Public</string>
+    <string name="together_policy_ask">Ask</string>
+    <string name="together_policy_private">Private</string>
+    <string name="together_policy_public_note">Anyone can come in.</string>
+    <string name="together_policy_ask_note">You let each person in.</string>
+    <string name="together_policy_private_note">Only people you invite can come in.</string>
+    <string name="together_invited">Invited</string>
+    <string name="together_friends">Friends</string>
+    <string name="together_friends_refresh">Refresh</string>
+    <string name="together_friends_empty">Nobody else is on this server yet.</string>
+    <string name="together_friend_in_room">In a room</string>
+    <string name="together_friend_offline">Offline</string>
+    <string name="together_invite_only">Invite only</string>
+    <string name="together_invite">Invite</string>
+    <string name="together_revoke">Revoke</string>
+    <string name="together_knocks">Asking to join</string>
+    <string name="together_knock_wants_in">%1$s wants to join</string>
+    <string name="together_admit">Admit</string>
+    <string name="together_deny">Deny</string>
 </resources>
