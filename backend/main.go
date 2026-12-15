@@ -478,14 +478,15 @@ func handleJoinParty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Read before taking the party lock, as handleKnock does: the registry has
-	// its own lock and is never taken while a party is held.
+	p.Lock()
+	// Invited state is re-read here, under the party lock, not before it: revoke writes the
+	// registry and then kicks under this same lock, so a join either checks before the
+	// revoke lands (and is kicked right after) or after it (and is denied). Reading outside
+	// the lock let a just-revoked guest in.
 	invited := false
 	if room, ok := registry.Room(p.OwnerUserId); ok && p.Permanent {
 		invited = room.IsInvited(req.UserId)
 	}
-
-	p.Lock()
 	if code, msg, denied := joinPolicyDenial(p, &req, invited, r); denied {
 		p.Unlock()
 		st := http.StatusForbidden

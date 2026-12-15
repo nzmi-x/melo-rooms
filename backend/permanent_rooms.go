@@ -195,8 +195,12 @@ func roomHost(w http.ResponseWriter, r *http.Request) (string, permanent.Room, b
 				return e.UserId, room, true
 			}
 		}
-		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
-		return "", permanent.Room{}, false
+		// Stale secret: fall through to the bearer path (a live host token still proves
+		// ownership); only a secret with no bearer at all is a hard bad_secret.
+		if parseBearerToken(r) == "" {
+			jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
+			return "", permanent.Room{}, false
+		}
 	}
 	token := parseBearerToken(r)
 	if token == "" {
@@ -319,34 +323,31 @@ func handleRoomRevoke(w http.ResponseWriter, r *http.Request) {
 		writeRegistryError(w, err)
 		return
 	}
-	// A revoked guest who is in the room leaves it as a kicked listener does.
+	// A revoked guest who is in the room leaves it as a kicked listener does. Every matching
+	// member is kicked and closed: kickMember keeps a single pending frame, so snapshot and
+	// clear it per kick instead of letting later kicks overwrite earlier ones.
 	if p := ownedParty(owner, room); p != nil {
 		p.Lock()
-		kicked := false
-		var kickedIDs []string
+		var kickFrames []map[string]interface{}
+		var kickTargets []string
 		for id, m := range p.Members {
-			if m.UserId == guest && !m.IsHost {
-				if kickMember(p, id) {
-					kicked = true
-					kickedIDs = append(kickedIDs, id)
-				}
+			if m.UserId == guest && !m.IsHost && kickMember(p, id) {
+				kickFrames = append(kickFrames, p.PendingKickFrame)
+				kickTargets = append(kickTargets, p.PendingKickTarget)
+				p.PendingKickFrame = nil
+				p.PendingKickTarget = ""
 			}
 		}
 		var members map[string]interface{}
-		var kickFrame map[string]interface{}
-		var kickTarget string
-		if kicked {
+		if len(kickTargets) > 0 {
 			members = membersFrame(p)
-			kickFrame = p.PendingKickFrame
-			kickTarget = p.PendingKickTarget
-			p.PendingKickFrame = nil
-			p.PendingKickTarget = ""
 		}
 		p.Unlock()
-		if kicked {
-			hubInst.Send(p.Code, kickTarget, kickFrame)
-			hubInst.CloseMember(p.Code, kickTarget)
-			_ = kickedIDs
+		for i := range kickTargets {
+			hubInst.Send(p.Code, kickTargets[i], kickFrames[i])
+			hubInst.CloseMember(p.Code, kickTargets[i])
+		}
+		if len(kickTargets) > 0 {
 			hubInst.Broadcast(p.Code, members, "")
 		}
 	}
@@ -378,6 +379,20 @@ const botUserId = "naz-music"
 // joinPolicyDenial decides whether direct POST /join must be refused.
 // Signature adds http request for secret headers.
 func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool, r *http.Request) (codeStr, msg string, denied bool) {
+	// The bot's identity is a public constant, so it is authenticated in every room, not just
+	// permanent ones: without the secret anyone could occupy its slot (fail-closed when the
+	// server has no bot secret configured; the DJ bot sends the header when it has one).
+	if req.UserId == botUserId {
+		envSecret := os.Getenv("JAM_BOT_SECRET")
+		presented := ""
+		if r != nil {
+			presented = r.Header.Get("X-Bot-Secret")
+		}
+		if envSecret == "" || subtle.ConstantTimeCompare([]byte(envSecret), []byte(presented)) != 1 {
+			return "bad_secret", "Bad bot secret.", true
+		}
+		return "", "", false
+	}
 	if !p.Permanent {
 		return "", "", false
 	}
@@ -386,41 +401,17 @@ func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool, r
 			return "", "", false
 		}
 	}
-	// New membership in permanent room: auth in order.
-	isBot := req.UserId == botUserId
-	if isBot {
-		envSecret := os.Getenv("JAM_BOT_SECRET")
-		if envSecret == "" {
-			return "bad_secret", "Bad bot secret.", true
-		}
-		presented := ""
-		if r != nil {
-			presented = r.Header.Get("X-Bot-Secret")
-		}
-		if subtle.ConstantTimeCompare([]byte(envSecret), []byte(presented)) != 1 {
-			return "bad_secret", "Bad bot secret.", true
-		}
-		// bot valid, fall through to policy (exempt)
-	} else {
-		// registered users only: valid user secret required
-		// Check if user registered; if registered, must present valid secret.
-		// Unregistered strangers also fail? Brief: "(2) X-User-Secret valid for req.UserId (registered users only)"
-		// Interpretation: exemption via owner only via valid secret; for other new memberships, policy rules below still apply?
-		// But tests required: stranger with owner userId no secret ->401, with secret ok. And public walker?
-		// Brief A: join permanent requires user secret (stranger with owner userId but no secret ->401)
-		// That suggests ALL new permanent joins require valid secret unless bot.
-		// However knock flow admits unregistered? Knock now requires registration, so joiners should be registered.
-		// To satisfy brief tests + existing tests (updated to register users), require valid secret for all non-bot new joins.
-		presented := ""
-		if r != nil {
-			presented = r.Header.Get("X-User-Secret")
-		}
-		if !validUserSecret(req.UserId, presented) {
-			return "bad_secret", "Bad user secret.", true
-		}
+	// New membership in permanent room: registered users only, valid user secret required
+	// (the bot was authenticated above; every other new join proves its identity here).
+	presented := ""
+	if r != nil {
+		presented = r.Header.Get("X-User-Secret")
 	}
-	// bot exempt, owner with secret exempt, then policy
-	if isBot || req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic {
+	if !validUserSecret(req.UserId, presented) {
+		return "bad_secret", "Bad user secret.", true
+	}
+	// owner with secret exempt, then policy
+	if req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic {
 		return "", "", false
 	}
 	if p.Policy == party.PolicyPrivate {
@@ -471,17 +462,18 @@ func handleKnock(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "no_such_party", "No party with that code.")
 		return
 	}
-	invited := false
-	if room, ok := registry.Room(p.OwnerUserId); ok {
-		invited = room.IsInvited(req.UserId)
-	}
-
 	p.Lock()
 	alreadyIn := false
 	for _, m := range p.Members {
 		if m.DeviceId == req.DeviceId {
 			alreadyIn = true
 		}
+	}
+	// Invited state re-read under the party lock (see handleJoinParty): a revoke that lands
+	// before this read denies the knock; one that lands after kicks the just-joined member.
+	invited := false
+	if room, ok := registry.Room(p.OwnerUserId); ok {
+		invited = room.IsInvited(req.UserId)
 	}
 	admit := alreadyIn || req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic || (p.Policy == party.PolicyPrivate && invited)
 	if admit {
