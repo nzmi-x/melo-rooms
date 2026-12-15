@@ -20,6 +20,11 @@ import (
 func setupTestServer() *httptest.Server {
 	// Each test server starts with its own party-creation allowance.
 	createLimiter = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
+	registerLimiter = newIPRateLimiter(time.Minute, 100000, config.RateLimitMaxEntries)
+	knockLimiter = newIPRateLimiter(time.Minute, 100000, config.RateLimitMaxEntries)
+	if store != nil && registry != nil {
+		store.RegistryCodeOwner = func(code string) bool { _, _, ok := registry.OwnerOfCode(code); return ok }
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("GET /healthz", handleHealthz)
@@ -248,18 +253,14 @@ func TestRateLimiterFreesExpiredEntriesWhenFull(t *testing.T) {
 	if !limiter.Allow("203.0.113.20") {
 		t.Fatal("expected the first IP to fit")
 	}
-	if limiter.Allow("203.0.113.21") {
-		t.Fatal("expected a second IP to be refused while the table is full")
-	}
-	// Age the only entry past the window; a full table must sweep it to make room.
-	entry := limiter.entries["203.0.113.20"]
-	entry.started = entry.started.Add(-2 * time.Minute)
-	limiter.entries["203.0.113.20"] = entry
+	// Full table: evict oldest instead of refusing new IP (brief).
 	if !limiter.Allow("203.0.113.21") {
-		t.Fatal("expected the expired entry to be swept for the new IP")
+		t.Fatal("expected eviction to admit new IP")
+	}
+	if _, ok := limiter.entries["203.0.113.20"]; ok {
+		t.Fatal("oldest should be evicted")
 	}
 }
-
 
 func TestRequestOrigin(t *testing.T) {
 	r := httptest.NewRequest("GET", "http://example.com/invite/ABC123", nil)

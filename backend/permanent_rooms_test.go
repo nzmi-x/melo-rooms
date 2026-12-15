@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -22,8 +24,12 @@ const testRoomSecret = "test-secret"
 func permServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "permanent.json")
+	testSecrets = map[string]string{}
+	testKnockSecrets = map[string]string{}
 	store = party.NewPartyStore()
+	store.RegistryCodeOwner = func(code string) bool { _, _, ok := registry.OwnerOfCode(code); return ok }
 	registry = permanent.New(path, testRoomSecret)
+	store.RegistryCodeOwner = func(code string) bool { _, _, ok := registry.OwnerOfCode(code); return ok }
 	ts := setupTestServer()
 	t.Cleanup(ts.Close)
 	return ts, path
@@ -34,6 +40,33 @@ type registered struct {
 	Code    string   `json:"code"`
 	Policy  string   `json:"policy"`
 	Invited []string `json:"invited"`
+	Secret  string   `json:"secret"`
+}
+
+// secrets cache for test helpers
+var testSecrets = map[string]string{}
+var testKnockSecrets = map[string]string{}
+
+func secretFor(id string) string { return testSecrets[id] }
+
+func postWithSecret(t *testing.T, target, body, token, userSecret string) (*http.Response, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if userSecret != "" {
+		req.Header.Set("X-User-Secret", userSecret)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", target, err)
+	}
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(res.Body)
+	res.Body.Close()
+	return res, buf.Bytes()
 }
 
 func identity(id string) string {
@@ -42,7 +75,7 @@ func identity(id string) string {
 
 func register(t *testing.T, ts *httptest.Server, id string) registered {
 	t.Helper()
-	res, raw := postJSON(t, ts.URL+"/api/users/register", identity(id), "")
+	res, raw := postWithSecret(t, ts.URL+"/api/users/register", identity(id), "", testSecrets[id])
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("register %s: %d %s", id, res.StatusCode, raw)
 	}
@@ -50,23 +83,53 @@ func register(t *testing.T, ts *httptest.Server, id string) registered {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
+	if out.Secret != "" {
+		testSecrets[id] = out.Secret
+	}
 	return out
 }
 
+func ensureRegistered(t *testing.T, ts *httptest.Server, id string) {
+	t.Helper()
+	if _, ok := testSecrets[id]; !ok {
+		register(t, ts, id)
+	}
+}
+
 type knockReply struct {
-	Status string                 `json:"status"`
-	Error  string                 `json:"error"`
-	Code   string                 `json:"code"`
-	Token  string                 `json:"token"`
-	You    map[string]interface{} `json:"you"`
-	Party  map[string]interface{} `json:"party"`
+	Status      string                 `json:"status"`
+	KnockSecret string                 `json:"knockSecret"`
+	Error       string                 `json:"error"`
+	Code        string                 `json:"code"`
+	Token       string                 `json:"token"`
+	You         map[string]interface{} `json:"you"`
+	Party       map[string]interface{} `json:"party"`
 }
 
 func knock(t *testing.T, ts *httptest.Server, code, id string) (int, knockReply) {
 	t.Helper()
-	res, raw := postJSON(t, ts.URL+"/api/parties/"+code+"/knock", identity(id), "")
+	ensureRegistered(t, ts, id)
+	res, raw := postWithSecret(t, ts.URL+"/api/parties/"+code+"/knock", identity(id), "", testSecrets[id])
 	var out knockReply
 	_ = json.Unmarshal(raw, &out)
+	if out.KnockSecret != "" {
+		testKnockSecrets[code+":"+id] = out.KnockSecret
+	}
+	return res.StatusCode, out
+}
+
+func knockWithSecretHeader(t *testing.T, ts *httptest.Server, code, id, userSecret, device string) (int, knockReply) {
+	t.Helper()
+	body := `{"userId":"` + id + `","deviceId":"` + device + `","displayName":"` + id + `"}`
+	if device == "" {
+		body = identity(id)
+	}
+	res, raw := postWithSecret(t, ts.URL+"/api/parties/"+code+"/knock", body, "", userSecret)
+	var out knockReply
+	_ = json.Unmarshal(raw, &out)
+	if out.KnockSecret != "" {
+		testKnockSecrets[code+":"+id] = out.KnockSecret
+	}
 	return res.StatusCode, out
 }
 
@@ -83,13 +146,44 @@ func getJSON(t *testing.T, target string, dst interface{}) int {
 	return res.StatusCode
 }
 
+func getJSONWithHeaders(t *testing.T, target string, headers map[string]string, dst interface{}) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, target, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	_ = json.NewDecoder(res.Body).Decode(dst)
+	return res.StatusCode
+}
+
 func knockStatus(t *testing.T, ts *httptest.Server, code, id string) knockReply {
 	t.Helper()
 	var out knockReply
-	if s := getJSON(t, ts.URL+"/api/parties/"+code+"/knock/status?userId="+id, &out); s != http.StatusOK {
+	ks := testKnockSecrets[code+":"+id]
+	hdr := map[string]string{}
+	if ks != "" {
+		hdr["X-Knock-Secret"] = ks
+	}
+	if s := getJSONWithHeaders(t, ts.URL+"/api/parties/"+code+"/knock/status?userId="+id, hdr, &out); s != http.StatusOK {
 		t.Fatalf("status: %d", s)
 	}
 	return out
+}
+
+func knockStatusRaw(t *testing.T, ts *httptest.Server, code, id, knockSecret string) (int, knockReply) {
+	t.Helper()
+	var out knockReply
+	hdr := map[string]string{}
+	if knockSecret != "" {
+		hdr["X-Knock-Secret"] = knockSecret
+	}
+	s := getJSONWithHeaders(t, ts.URL+"/api/parties/"+code+"/knock/status?userId="+id, hdr, &out)
+	return s, out
 }
 
 func post(t *testing.T, ts *httptest.Server, path, body, token string) (int, map[string]interface{}) {
@@ -258,8 +352,8 @@ func TestKnockAskAcceptAndDeny(t *testing.T) {
 	if you, _ := welcome["you"].(map[string]interface{}); you["userId"] != "visitor" {
 		t.Fatalf("welcome %v", welcome)
 	}
-	if again := knockStatus(t, ts, reg.Code, "visitor"); again.Status != "none" {
-		t.Fatalf("accepted knock not consumed: %+v", again)
+	if again := knockStatus(t, ts, reg.Code, "visitor"); again.Status != "accepted" {
+		t.Fatalf("accepted knock should be retained until TTL: %+v", again)
 	}
 
 	// A member who is not host cannot answer.
@@ -273,8 +367,8 @@ func TestKnockAskAcceptAndDeny(t *testing.T) {
 	if got := knockStatus(t, ts, reg.Code, "second"); got.Status != "denied" || got.Token != "" {
 		t.Fatalf("denied status: %+v", got)
 	}
-	if got := knockStatus(t, ts, reg.Code, "second"); got.Status != "none" {
-		t.Fatalf("denied knock not consumed: %+v", got)
+	if got := knockStatus(t, ts, reg.Code, "second"); got.Status != "denied" {
+		t.Fatalf("denied knock should be retained until TTL: %+v", got)
 	}
 }
 
@@ -352,7 +446,7 @@ func TestFriendsList(t *testing.T) {
 	readUntil(t, hostWS, protocol.FrameState)
 
 	var got friendsReply
-	if s := getJSON(t, ts.URL+"/api/friends?userId=anna", &got); s != 200 {
+	if s := getJSONWithHeaders(t, ts.URL+"/api/friends?userId=anna", map[string]string{"X-User-Secret": testSecrets["anna"]}, &got); s != 200 {
 		t.Fatalf("friends: %d", s)
 	}
 	if len(got.Friends) != 2 || got.Friends[0].UserId != "bob" || got.Friends[1].UserId != "carol" {
@@ -372,7 +466,7 @@ func TestFriendsList(t *testing.T) {
 
 	// The invited flag is the requester's.
 	var forCarol friendsReply
-	getJSON(t, ts.URL+"/api/friends?userId=carol", &forCarol)
+	getJSONWithHeaders(t, ts.URL+"/api/friends?userId=carol", map[string]string{"X-User-Secret": testSecrets["carol"]}, &forCarol)
 	if forCarol.Friends[0].UserId != "anna" || forCarol.Friends[1].Room.Invited {
 		t.Fatalf("carol's view %+v", forCarol.Friends)
 	}

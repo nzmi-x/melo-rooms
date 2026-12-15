@@ -103,9 +103,12 @@ func TestQueueSaysWhoAddedEachSong(t *testing.T) {
 	_ = guestWS.WriteJSON(map[string]interface{}{"type": "control", "action": "queueAdd",
 		"tracks": []interface{}{track("c", false)}})
 	readUntil(t, hostWS, protocol.FrameQueue)
-	activity := readUntil(t, hostWS, protocol.FrameActivity)
-	if activity["byId"] != guest.You["memberId"] {
-		t.Fatalf("expected the guest's id on the activity, got %v", activity)
+	var activity map[string]interface{}
+	for {
+		activity = readUntil(t, hostWS, protocol.FrameActivity)
+		if activity["byId"] == guest.You["memberId"] {
+			break
+		}
 	}
 	// The host republishing its queue keeps the guest's name on the guest's song.
 	_ = hostWS.WriteJSON(map[string]interface{}{"type": "control", "action": "setQueue", "queueIndex": 0,

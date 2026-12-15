@@ -93,27 +93,34 @@ var (
 	MaxQueueLength       = getInt("JAM_MAX_QUEUE_LENGTH", 1+MaxUpcomingQueue)
 	// Render Free has 0.1 CPU. Fifty rooms (at most 250 sockets) is a safe
 	// starting ceiling; raise it only after measuring CPU and memory usage.
-	MaxParties           = getInt("JAM_MAX_PARTIES", 50)
-	CreateRatePerMinute  = getInt("JAM_CREATE_RATE_PER_MINUTE", 2)
-	RateLimitMaxEntries  = getInt("JAM_RATE_LIMIT_MAX_ENTRIES", 10000)
-	RequestMaxBytes      = int64(getInt("JAM_REQUEST_MAX_BYTES", 16*1024))
-	WebSocketMaxBytes    = int64(getInt("JAM_WEBSOCKET_MAX_BYTES", 16*1024))
-	ConnectionIdleMs     = int64(getInt("JAM_CONNECTION_IDLE_MS", 15*60*1000))
-	FrameRatePerSecond   = float64(getInt("JAM_FRAME_RATE_PER_SECOND", 30))
-	AllowedOrigins       = getCSV("JAM_ALLOWED_ORIGINS", "")
-	TrustProxy           = getBool("JAM_TRUST_PROXY", false)
-	PublicOrigin         = getOrigin("JAM_PUBLIC_ORIGIN")
-	Port                 = getInt("PORT", 8000)
-	MaxListedParties     = getInt("JAM_MAX_LISTED_PARTIES", 50)
+	MaxParties          = getInt("JAM_MAX_PARTIES", 50)
+	CreateRatePerMinute = getInt("JAM_CREATE_RATE_PER_MINUTE", 2)
+	RateLimitMaxEntries = getInt("JAM_RATE_LIMIT_MAX_ENTRIES", 10000)
+	RequestMaxBytes     = int64(getInt("JAM_REQUEST_MAX_BYTES", 16*1024))
+	WebSocketMaxBytes   = int64(getInt("JAM_WEBSOCKET_MAX_BYTES", 16*1024))
+	ConnectionIdleMs    = int64(getInt("JAM_CONNECTION_IDLE_MS", 15*60*1000))
+	FrameRatePerSecond  = float64(getInt("JAM_FRAME_RATE_PER_SECOND", 30))
+	AllowedOrigins      = getCSV("JAM_ALLOWED_ORIGINS", "")
+	TrustProxy          = getBool("JAM_TRUST_PROXY", false)
+	PublicOrigin        = getOrigin("JAM_PUBLIC_ORIGIN")
+	Port                = getInt("PORT", 8000)
+	MaxListedParties    = getInt("JAM_MAX_LISTED_PARTIES", 50)
 	// The Android app this server's invite links open, for App Links: Melo
 	// as released, unless a fork signed with its own key says otherwise.
-	AndroidPackage    = getString("JAM_ANDROID_PACKAGE", "in.melo")
+	AndroidPackage = getString("JAM_ANDROID_PACKAGE", "in.melo")
 	// PermanentFile is where registered users and their permanent rooms are
 	// kept between restarts.
 	PermanentFile = getString("JAM_PERMANENT_FILE", "permanent.json")
 	// RoomSecret keys the derivation of permanent room codes. Without it the
 	// codes are a plain hash of the userId, which anyone can compute.
-	RoomSecret = getString("JAM_ROOM_SECRET", "")
+	RoomSecret        = getString("JAM_ROOM_SECRET", "")
 	AndroidCertSHA256 = getCSV("JAM_ANDROID_CERT_SHA256", "22:E3:1C:FD:37:A5:41:50:4D:1C:23:F7:47:9C:D3:D5:18:6F:D9:36:92:F6:C6:C2:43:3D:2A:AD:A4:D4:AC:90")
+	// MaxUsers caps registered users (JAM_MAX_USERS).
+	MaxUsers = getInt("JAM_MAX_USERS", 10000)
+	// BotSecret is the shared secret the bot identity (party.BotUserId) must
+	// present to enter permanent rooms. Empty disables the exemption.
+	BotSecret = getString("JAM_BOT_SECRET", "")
+	// RegisterRatePerMinute / KnockRatePerMinute are per-IP limiter ceilings.
+	RegisterRatePerMinute = getInt("JAM_REGISTER_RATE_PER_MINUTE", 120)
+	KnockRatePerMinute    = getInt("JAM_KNOCK_RATE_PER_MINUTE", 300)
 )
-

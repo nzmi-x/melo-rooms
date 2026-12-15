@@ -12,11 +12,18 @@ func never(string, string) bool { return false }
 
 func TestRegisterIsIdempotent(t *testing.T) {
 	r := New(filepath.Join(t.TempDir(), "p.json"), "k")
-	a, err := r.Register("u1", "u1", "Ann", 1, never)
+	a, secret, err := r.Register("u1", "u1", "Ann", 1, never, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := r.Register("u1", "u1", "Ann B", 2, never)
+	if secret == "" {
+		t.Fatal("secret not issued")
+	}
+	// bad secret refused
+	if _, _, err := r.Register("u1", "u1", "Evil", 2, never, "wrong", 0); err == nil {
+		t.Fatal("bad secret accepted")
+	}
+	b, _, _ := r.Register("u1", "u1", "Ann B", 2, never, secret, 0)
 	if a.Code != b.Code || a.Code != codes.DeriveCode("k", "u1") {
 		t.Fatalf("codes %s %s", a.Code, b.Code)
 	}
@@ -31,12 +38,12 @@ func TestRegisterIsIdempotent(t *testing.T) {
 func TestRegisterSkipsCodesHeldElsewhere(t *testing.T) {
 	r := New("", "k")
 	held := codes.DeriveCode("k", "u1")
-	room, _ := r.Register("u1", "u1", "Ann", 1, func(c, owner string) bool { return c == held })
+	room, sec, _ := r.Register("u1", "u1", "Ann", 1, func(c, owner string) bool { return c == held }, "", 0)
 	if room.Code != codes.DeriveCodeAttempt("k", "u1", 1) {
 		t.Fatalf("got %s, want the second attempt", room.Code)
 	}
 	// Once the plain code frees up the room keeps the one it has.
-	again, _ := r.Register("u1", "u1", "Ann", 2, never)
+	again, _, _ := r.Register("u1", "u1", "Ann", 2, never, sec, 0)
 	if again.Code != room.Code {
 		t.Fatal("a registered room changed code")
 	}
@@ -45,8 +52,8 @@ func TestRegisterSkipsCodesHeldElsewhere(t *testing.T) {
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p.json")
 	r := New(path, "k")
-	room, _ := r.Register("u1", "d1", "Ann", 5, never)
-	r.Register("u2", "d2", "Bob", 6, never)
+	room, _, _ := r.Register("u1", "d1", "Ann", 5, never, "", 0)
+	r.Register("u2", "d2", "Bob", 6, never, "", 0)
 	r.SetPolicy("u1", "private")
 	r.Invite("u1", "u2")
 	r.Invite("u1", "u2")

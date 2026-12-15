@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -9,7 +13,49 @@ import (
 // the rejoin Bearer credential when non-empty.
 func joinDirect(t *testing.T, ts *httptest.Server, code, id, token string) (int, map[string]interface{}) {
 	t.Helper()
-	return post(t, ts, "/api/parties/"+code+"/join", identity(id), token)
+	// ordinary rooms: no registration needed. permanent: caller should have registered.
+	// Auto-register if not bot and not yet? But stranger tests expect policy denial not not_registered.
+	// Register stranger so secret check passes then policy applies.
+	if id != botUserId {
+		if _, ok := testSecrets[id]; !ok {
+			// Only register if party is permanent (to avoid polluting ordinary tests? registering is harmless)
+			if p := store.Find(code); p != nil && p.Permanent {
+				register(t, ts, id)
+			}
+		}
+	}
+	return postJoin(t, ts, code, id, token, testSecrets[id], "")
+}
+
+func postJoin(t *testing.T, ts *httptest.Server, code, id, token, userSecret, botSecret string) (int, map[string]interface{}) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/parties/"+code+"/join", strings.NewReader(identity(id)))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if userSecret != "" {
+		req.Header.Set("X-User-Secret", userSecret)
+	}
+	if botSecret != "" {
+		req.Header.Set("X-Bot-Secret", botSecret)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]interface{}
+	_ = decodeBodyJSON(res, &out)
+	return res.StatusCode, out
+}
+
+func decodeBodyJSON(res *http.Response, out *map[string]interface{}) error {
+	b, _ := io.ReadAll(res.Body)
+	if len(b) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, out)
 }
 
 func isMember(code, deviceId string) bool {
@@ -43,8 +89,12 @@ func TestJoinPrivateRoomNeedsInvite(t *testing.T) {
 		t.Fatalf("private invited: %d %v", s, out)
 	}
 
-	// The bot's fixed identity is let in without an invite.
-	if s, out := joinDirect(t, ts, reg.Code, botUserId, ""); s != 200 || out["token"] == "" {
+	// Bot without secret fails, with env secret passes.
+	t.Setenv("JAM_BOT_SECRET", "botsecret123")
+	if s, out := postJoin(t, ts, reg.Code, botUserId, "", "", ""); s != 401 {
+		t.Fatalf("bot without secret: %d %v", s, out)
+	}
+	if s, out := postJoin(t, ts, reg.Code, botUserId, "", "", "botsecret123"); s != 200 || out["token"] == "" {
 		t.Fatalf("bot on private: %d %v", s, out)
 	}
 }

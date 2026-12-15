@@ -3,6 +3,10 @@
 package permanent
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +27,14 @@ type User struct {
 	DisplayName string `json:"displayName"`
 	DeviceId    string `json:"deviceId"`
 	UpdatedMs   int64  `json:"updatedMs"`
+	// SecretHash is sha256 hex of the per-user secret issued at registration.
+	// Empty for legacy entries loaded from an old file (they cannot pass
+	// secret checks until they re-register... but re-register of an existing
+	// user requires the secret, so legacy users with empty hash are treated
+	// as: any presented secret is hashed and fails ConstantTimeCompare on
+	// length mismatch except empty, which callers reject. They are locked
+	// out rather than silently taken over.)
+	SecretHash string `json:"secretHash,omitempty"`
 }
 
 // Room is a user's permanent room.
@@ -57,6 +69,16 @@ var ErrNoRoom = errors.New("no permanent room")
 
 // ErrNoCode is returned when every derived code for a user is taken.
 var ErrNoCode = errors.New("no free room code")
+
+// ErrBadSecret is returned when an existing user's secret does not match.
+var ErrBadSecret = errors.New("bad secret")
+
+// ErrUserCap is returned when registering a new user beyond the cap.
+var ErrUserCap = errors.New("user cap")
+
+// ErrPersist is wrapped around save failures so handlers can report
+// persist_failed while registry state is rolled back.
+var ErrPersist = errors.New("persist failed")
 
 // Registry is the persisted set of users and rooms. Every method is safe for
 // concurrent use. Callers must not hold a party lock while calling into it.
@@ -129,7 +151,16 @@ func (r *Registry) save() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), r.path)
+	if err := os.Rename(tmp.Name(), r.path); err != nil {
+		return err
+	}
+	// Fsync parent dir so rename survives crash.
+	dir, err := os.Open(filepath.Dir(r.path))
+	if err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
 }
 
 // codeHolder is the user whose room has [code], or "". Called with r.mu held.
@@ -147,23 +178,96 @@ func (r *Registry) codeHolder(code string) string {
 // [heldByOther] does not report taken, with DefaultPolicy and nobody invited.
 // An existing room keeps its code unless [heldByOther] reports it taken, in
 // which case it is moved to the next free code.
-func (r *Registry) Register(userId, deviceId, displayName string, now int64, heldByOther func(code, owner string) bool) (Room, error) {
+// HashSecret is sha256 hex of a per-user secret.
+func HashSecret(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
+}
+
+func validHash(storedHash, presentedSecret string) bool {
+	if storedHash == "" || presentedSecret == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(storedHash), []byte(HashSecret(presentedSecret))) == 1
+}
+
+// ValidSecret reports whether presentedSecret matches the stored hash for userId.
+func (r *Registry) ValidSecret(userId, presentedSecret string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.users[userId] = User{DisplayName: displayName, DeviceId: deviceId, UpdatedMs: now}
-	room, ok := r.rooms[userId]
+	u, ok := r.users[userId]
 	if !ok {
+		return false
+	}
+	return validHash(u.SecretHash, presentedSecret)
+}
+
+func genSecret() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Register adds or refreshes [userId] and makes sure it has a room. See brief:
+// new user gets generated secret; existing requires presentedSecret matching.
+// maxUsers <=0 means unlimited. Returns (room, secretToReturn, error).
+// On save error, in-memory state is rolled back and error wraps ErrPersist.
+func (r *Registry) Register(userId, deviceId, displayName string, now int64, heldByOther func(code, owner string) bool, presentedSecret string, maxUsers int) (Room, string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	prevUser, hadUser := r.users[userId]
+	prevRoom, hadRoom := r.rooms[userId]
+
+	var secret string
+	newHash := ""
+	if hadUser {
+		if !validHash(prevUser.SecretHash, presentedSecret) {
+			return Room{}, "", ErrBadSecret
+		}
+		secret = presentedSecret
+		newHash = prevUser.SecretHash
+	} else {
+		if maxUsers > 0 && len(r.users) >= maxUsers {
+			return Room{}, "", ErrUserCap
+		}
+		gen, err := genSecret()
+		if err != nil {
+			return Room{}, "", err
+		}
+		secret = gen
+		newHash = HashSecret(gen)
+	}
+
+	room := prevRoom
+	if !hadRoom {
 		room = Room{Policy: DefaultPolicy, Invited: []string{}}
 	}
-	if !ok || heldByOther(room.Code, userId) {
+	if !hadRoom || heldByOther(room.Code, userId) {
 		code, err := r.freeCode(userId, heldByOther)
 		if err != nil {
-			return Room{}, err
+			return Room{}, "", err
 		}
 		room.Code = code
 	}
+	r.users[userId] = User{DisplayName: displayName, DeviceId: deviceId, UpdatedMs: now, SecretHash: newHash}
 	r.rooms[userId] = room
-	return room.clone(), r.save()
+	if err := r.save(); err != nil {
+		// rollback
+		if hadUser {
+			r.users[userId] = prevUser
+		} else {
+			delete(r.users, userId)
+		}
+		if hadRoom {
+			r.rooms[userId] = prevRoom
+		} else {
+			delete(r.rooms, userId)
+		}
+		return Room{}, "", fmt.Errorf("%w: %v", ErrPersist, err)
+	}
+	return room.clone(), secret, nil
 }
 
 // Reassign moves [userId]'s room to a free code, used when its stored code
@@ -179,9 +283,14 @@ func (r *Registry) Reassign(userId string, heldByOther func(code, owner string) 
 	if err != nil {
 		return Room{}, err
 	}
+	prev := room
 	room.Code = code
 	r.rooms[userId] = room
-	return room.clone(), r.save()
+	if err := r.save(); err != nil {
+		r.rooms[userId] = prev
+		return Room{}, fmt.Errorf("%w: %v", ErrPersist, err)
+	}
+	return room.clone(), nil
 }
 
 func (r *Registry) freeCode(userId string, heldByOther func(code, owner string) bool) (string, error) {
@@ -256,10 +365,15 @@ func (r *Registry) mutate(userId string, change func(*Room)) (Room, error) {
 	if !ok {
 		return Room{}, ErrNoRoom
 	}
+	prev := room
 	room = room.clone()
 	change(&room)
 	r.rooms[userId] = room
-	return room.clone(), r.save()
+	if err := r.save(); err != nil {
+		r.rooms[userId] = prev
+		return Room{}, fmt.Errorf("%w: %v", ErrPersist, err)
+	}
+	return room.clone(), nil
 }
 
 // Entry is one registered user with its room, as [Entries] lists them.

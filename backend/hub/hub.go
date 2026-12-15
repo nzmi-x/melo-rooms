@@ -61,20 +61,26 @@ func (h *Hub) Attach(code, memberId string, conn *websocket.Conn) *SafeConn {
 	return sc
 }
 
-func (h *Hub) Detach(code, memberId string, sc *SafeConn) {
+// Detach removes [sc] for [memberId] and reports whether it did: false means
+// a newer socket replaced this one, so the caller must not mark the member
+// disconnected.
+func (h *Hub) Detach(code, memberId string, sc *SafeConn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	room, ok := h.sockets[code]
 	if !ok {
-		return
+		return false
 	}
+	removed := false
 	if room[memberId] == sc {
 		delete(room, memberId)
+		removed = true
 	}
 	if len(room) == 0 {
 		delete(h.sockets, code)
 	}
+	return removed
 }
 
 func (h *Hub) DropParty(code string) {
@@ -134,9 +140,13 @@ func (h *Hub) CloseMember(code, memberId string) {
 	h.mu.RLock()
 	room := h.sockets[code]
 	var target *SafeConn
-	if room != nil { target = room[memberId] }
+	if room != nil {
+		target = room[memberId]
+	}
 	h.mu.RUnlock()
-	if target != nil { _ = target.Close() }
+	if target != nil {
+		_ = target.Close()
+	}
 }
 
 func (h *Hub) Broadcast(code string, payload interface{}, skipMemberId string) {

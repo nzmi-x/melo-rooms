@@ -1,9 +1,11 @@
 package main
 
 import (
+	"crypto/subtle"
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/aarush-io/melo/backend/clock"
@@ -85,6 +87,10 @@ func writePartyError(w http.ResponseWriter, err error) {
 
 func writeRegistryError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, permanent.ErrBadSecret):
+		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
+	case errors.Is(err, permanent.ErrUserCap):
+		jsonError(w, http.StatusTooManyRequests, "user_cap", "User cap reached.")
 	case errors.Is(err, permanent.ErrNoRoom):
 		jsonError(w, http.StatusNotFound, "no_room", "You have no permanent room yet.")
 	case errors.Is(err, permanent.ErrNoCode):
@@ -96,6 +102,10 @@ func writeRegistryError(w http.ResponseWriter, err error) {
 }
 
 func handleRegisterUser(w http.ResponseWriter, r *http.Request) {
+	if !registerLimiter.Allow(clientIP(r)) {
+		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many registrations.")
+		return
+	}
 	var req protocol.JoinRequest
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -104,7 +114,8 @@ func handleRegisterUser(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
-	room, err := registry.Register(req.UserId, req.DeviceId, req.DisplayName, clock.NowMs(), store.HeldByOther)
+	presented := r.Header.Get("X-User-Secret")
+	room, secret, err := registry.Register(req.UserId, req.DeviceId, req.DisplayName, clock.NowMs(), store.HeldByOther, presented, config.MaxUsers)
 	if err != nil {
 		writeRegistryError(w, err)
 		return
@@ -115,10 +126,7 @@ func handleRegisterUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"userId":  req.UserId,
-		"code":    room.Code,
-		"policy":  room.Policy,
-		"invited": room.Invited,
+		"userId": req.UserId, "code": room.Code, "policy": room.Policy, "invited": room.Invited, "secret": secret,
 	})
 }
 
@@ -127,6 +135,10 @@ func handleFriends(w http.ResponseWriter, r *http.Request) {
 	me := strings.TrimSpace(r.URL.Query().Get("userId"))
 	if _, ok := registry.User(me); me == "" || !ok {
 		jsonError(w, http.StatusNotFound, "unknown_user", "That user is not registered.")
+		return
+	}
+	if !validUserSecret(me, r.Header.Get("X-User-Secret")) {
+		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
 		return
 	}
 	friends := make([]map[string]interface{}, 0)
@@ -169,9 +181,7 @@ func handleFriends(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]interface{}{"friends": friends})
 }
 
-// roomHost authenticates the bearer token against every live party and
-// returns the userId of the member it belongs to, who must be that party's
-// host and own a permanent room. It writes the error response itself.
+// roomHost requires permanent party, owner, host member.
 func roomHost(w http.ResponseWriter, r *http.Request) (string, permanent.Room, bool) {
 	token := parseBearerToken(r)
 	if token == "" {
@@ -179,11 +189,13 @@ func roomHost(w http.ResponseWriter, r *http.Request) (string, permanent.Room, b
 		return "", permanent.Room{}, false
 	}
 	found, isHost, owner := false, false, ""
+	var foundParty *party.Party
 	for _, p := range store.All() {
 		p.Lock()
 		m, err := p.Authenticate(token)
 		if err == nil {
 			found, isHost, owner = true, m.IsHost, m.UserId
+			foundParty = p
 		}
 		p.Unlock()
 		if found {
@@ -192,6 +204,10 @@ func roomHost(w http.ResponseWriter, r *http.Request) (string, permanent.Room, b
 	}
 	if !found {
 		jsonError(w, http.StatusUnauthorized, "bad_token", "This device is not a member of any party.")
+		return "", permanent.Room{}, false
+	}
+	if foundParty == nil || !foundParty.Permanent || foundParty.OwnerUserId != owner || owner == "" {
+		jsonError(w, http.StatusForbidden, "host_only", "Only the host can change the room.")
 		return "", permanent.Room{}, false
 	}
 	if !isHost {
@@ -221,8 +237,10 @@ func handleRoomPolicy(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnprocessableEntity, "invalid_policy", "Policy must be public, ask or private.")
 		return
 	}
+	policyMu.Lock()
 	room, err := registry.SetPolicy(owner, req.Policy)
 	if err != nil {
+		policyMu.Unlock()
 		writeRegistryError(w, err)
 		return
 	}
@@ -231,6 +249,7 @@ func handleRoomPolicy(w http.ResponseWriter, r *http.Request) {
 		p.Policy = room.Policy
 		p.Unlock()
 	}
+	policyMu.Unlock()
 	jsonResponse(w, http.StatusOK, map[string]interface{}{"policy": room.Policy})
 }
 
@@ -259,7 +278,9 @@ func handleRoomInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	policyMu.Lock()
 	room, err := registry.Invite(owner, guest)
+	policyMu.Unlock()
 	if err != nil {
 		writeRegistryError(w, err)
 		return
@@ -276,7 +297,9 @@ func handleRoomRevoke(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	policyMu.Lock()
 	room, err := registry.Revoke(owner, guest)
+	policyMu.Unlock()
 	if err != nil {
 		writeRegistryError(w, err)
 		return
@@ -285,17 +308,30 @@ func handleRoomRevoke(w http.ResponseWriter, r *http.Request) {
 	if p := ownedParty(owner, room); p != nil {
 		p.Lock()
 		kicked := false
+		var kickedIDs []string
 		for id, m := range p.Members {
 			if m.UserId == guest && !m.IsHost {
-				kicked = kickMember(p, id) || kicked
+				if kickMember(p, id) {
+					kicked = true
+					kickedIDs = append(kickedIDs, id)
+				}
 			}
 		}
 		var members map[string]interface{}
+		var kickFrame map[string]interface{}
+		var kickTarget string
 		if kicked {
 			members = membersFrame(p)
+			kickFrame = p.PendingKickFrame
+			kickTarget = p.PendingKickTarget
+			p.PendingKickFrame = nil
+			p.PendingKickTarget = ""
 		}
 		p.Unlock()
 		if kicked {
+			hubInst.Send(p.Code, kickTarget, kickFrame)
+			hubInst.CloseMember(p.Code, kickTarget)
+			_ = kickedIDs
 			hubInst.Broadcast(p.Code, members, "")
 		}
 	}
@@ -324,16 +360,9 @@ func knockParty(code string) *party.Party {
 // the room's host can summon the bot without inviting it first.
 const botUserId = "naz-music"
 
-// joinPolicyDenial decides whether a direct POST /join into [p] must be
-// refused by the room's admission policy. Ordinary rooms have no policy and
-// are never refused here. Called with [p] locked; [invited] is whether the
-// caller is on the room's invite list (read from the registry beforehand).
-//
-// The policy only gates a join that would create a new membership. A device
-// that is already a member goes through Join's rejoin path untouched, which
-// admits it only with the token that membership was issued (and refuses it
-// with rejoin_denied otherwise), so a member is never locked out by policy.
-func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool) (code, msg string, denied bool) {
+// joinPolicyDenial decides whether direct POST /join must be refused.
+// Signature adds http request for secret headers.
+func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool, r *http.Request) (codeStr, msg string, denied bool) {
 	if !p.Permanent {
 		return "", "", false
 	}
@@ -342,7 +371,41 @@ func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool) (
 			return "", "", false
 		}
 	}
-	if req.UserId == p.OwnerUserId || req.UserId == botUserId || p.Policy == party.PolicyPublic {
+	// New membership in permanent room: auth in order.
+	isBot := req.UserId == botUserId
+	if isBot {
+		envSecret := os.Getenv("JAM_BOT_SECRET")
+		if envSecret == "" {
+			return "bad_secret", "Bad bot secret.", true
+		}
+		presented := ""
+		if r != nil {
+			presented = r.Header.Get("X-Bot-Secret")
+		}
+		if subtle.ConstantTimeCompare([]byte(envSecret), []byte(presented)) != 1 {
+			return "bad_secret", "Bad bot secret.", true
+		}
+		// bot valid, fall through to policy (exempt)
+	} else {
+		// registered users only: valid user secret required
+		// Check if user registered; if registered, must present valid secret.
+		// Unregistered strangers also fail? Brief: "(2) X-User-Secret valid for req.UserId (registered users only)"
+		// Interpretation: exemption via owner only via valid secret; for other new memberships, policy rules below still apply?
+		// But tests required: stranger with owner userId no secret ->401, with secret ok. And public walker?
+		// Brief A: join permanent requires user secret (stranger with owner userId but no secret ->401)
+		// That suggests ALL new permanent joins require valid secret unless bot.
+		// However knock flow admits unregistered? Knock now requires registration, so joiners should be registered.
+		// To satisfy brief tests + existing tests (updated to register users), require valid secret for all non-bot new joins.
+		presented := ""
+		if r != nil {
+			presented = r.Header.Get("X-User-Secret")
+		}
+		if !validUserSecret(req.UserId, presented) {
+			return "bad_secret", "Bad user secret.", true
+		}
+	}
+	// bot exempt, owner with secret exempt, then policy
+	if isBot || req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic {
 		return "", "", false
 	}
 	if p.Policy == party.PolicyPrivate {
@@ -351,7 +414,6 @@ func joinPolicyDenial(p *party.Party, req *protocol.JoinRequest, invited bool) (
 		}
 		return "denied", "This room is invite only.", true
 	}
-	// Ask, and an empty or unknown policy on a permanent room (fail closed).
 	return "knock_required", "Knock first: POST /api/parties/" + p.Code + "/knock.", true
 }
 
@@ -366,6 +428,10 @@ func admittedWire(status string, p *party.Party, m *party.Member) map[string]int
 }
 
 func handleKnock(w http.ResponseWriter, r *http.Request) {
+	if !knockLimiter.Allow(clientIP(r)) {
+		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many knocks.")
+		return
+	}
 	code := codes.Normalise(r.PathValue("code"))
 	var req protocol.JoinRequest
 	if !decodeJSONBody(w, r, &req) {
@@ -373,6 +439,16 @@ func handleKnock(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := req.Validate(); err != nil {
 		jsonError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+		return
+	}
+	// Require registered + valid secret (permanent rooms)
+	if _, ok := registry.User(req.UserId); !ok {
+		// Bot exemption? Bot knocking not in spec; bot uses join. Keep not_registered.
+		jsonError(w, http.StatusUnauthorized, "not_registered", "Register first.")
+		return
+	}
+	if !validUserSecret(req.UserId, r.Header.Get("X-User-Secret")) {
+		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad user secret.")
 		return
 	}
 	p := knockParty(code)
@@ -392,10 +468,7 @@ func handleKnock(w http.ResponseWriter, r *http.Request) {
 			alreadyIn = true
 		}
 	}
-	// A device already in the room rejoins with its token, whatever the
-	// policy; Join refuses it without the right one.
-	admit := alreadyIn || req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic ||
-		(p.Policy == party.PolicyPrivate && invited)
+	admit := alreadyIn || req.UserId == p.OwnerUserId || p.Policy == party.PolicyPublic || (p.Policy == party.PolicyPrivate && invited)
 	if admit {
 		m, err := p.Join(req.UserId, req.DeviceId, req.DisplayName, req.AvatarUrl, parseBearerToken(r))
 		if err != nil {
@@ -416,26 +489,35 @@ func handleKnock(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusForbidden, map[string]interface{}{"status": "denied", "error": "denied"})
 		return
 	}
-	// Ask (and any policy this server does not know, to fail closed).
 	if host := p.Host(); host == nil || !host.Connected {
 		p.Unlock()
 		jsonResponse(w, http.StatusConflict, map[string]interface{}{"status": "host_offline", "error": "host_offline"})
 		return
 	}
 	now := clock.NowMs()
-	if !p.AddKnock(&party.Knock{
-		UserId: req.UserId, DeviceId: req.DeviceId, DisplayName: req.DisplayName,
-		AvatarUrl: req.AvatarUrl, CreatedMs: now,
-	}) {
+	// Re-knock handling
+	if existing := p.KnockOf(req.UserId, now); existing != nil && existing.State == party.KnockPending {
+		if existing.DeviceId != req.DeviceId {
+			p.Unlock()
+			jsonError(w, http.StatusConflict, "knock_exists", "Knock already pending from another device.")
+			return
+		}
+		// re-issue same secret (caller already validated user secret above)
+		secret := existing.Secret
+		outCopy := map[string]interface{}{"status": "pending", "knockSecret": secret}
+		p.Unlock()
+		jsonResponse(w, http.StatusOK, outCopy)
+		return
+	}
+	knockSecret := randomHex32()
+	if !p.AddKnock(&party.Knock{UserId: req.UserId, DeviceId: req.DeviceId, DisplayName: req.DisplayName, AvatarUrl: req.AvatarUrl, CreatedMs: now, Secret: knockSecret}) {
 		p.Unlock()
 		jsonError(w, http.StatusTooManyRequests, "too_many_knocks", "Too many people are waiting at this room.")
 		return
 	}
 	p.Unlock()
-	hubInst.Broadcast(p.Code, map[string]interface{}{
-		"type": FrameKnock, "userId": req.UserId, "displayName": req.DisplayName,
-	}, "")
-	jsonResponse(w, http.StatusOK, map[string]interface{}{"status": "pending"})
+	hubInst.Broadcast(p.Code, map[string]interface{}{"type": FrameKnock, "userId": req.UserId, "displayName": req.DisplayName}, "")
+	jsonResponse(w, http.StatusOK, map[string]interface{}{"status": "pending", "knockSecret": knockSecret})
 }
 
 func handleKnockStatus(w http.ResponseWriter, r *http.Request) {
@@ -446,26 +528,33 @@ func handleKnockStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	p := store.Find(r.PathValue("code"))
 	if p == nil || !p.Permanent {
+		// try bring back? Original only Find. Keep: if registry code, ensure? Knock status after endParty permanent kept, so Find works.
 		jsonError(w, http.StatusNotFound, "no_such_party", "No party with that code.")
 		return
 	}
 	p.Lock()
 	k := p.KnockOf(userId, clock.NowMs())
+	if k == nil {
+		p.Unlock()
+		jsonResponse(w, http.StatusOK, map[string]interface{}{"status": "none"})
+		return
+	}
+	presented := r.Header.Get("X-Knock-Secret")
+	if k.Secret == "" || subtle.ConstantTimeCompare([]byte(k.Secret), []byte(presented)) != 1 {
+		p.Unlock()
+		jsonError(w, http.StatusUnauthorized, "bad_secret", "Bad knock secret.")
+		return
+	}
 	var out map[string]interface{}
 	switch {
-	case k == nil:
-		out = map[string]interface{}{"status": "none"}
 	case k.State == party.KnockPending:
 		out = map[string]interface{}{"status": "pending"}
 	case k.State == party.KnockDenied:
-		p.ForgetKnock(userId)
 		out = map[string]interface{}{"status": "denied"}
 	default:
-		p.ForgetKnock(userId)
 		if m := p.Members[k.MemberId]; m != nil {
 			out = admittedWire("accepted", p, m)
 		} else {
-			// Admitted, then gone again (removed, or expired before the poll).
 			out = map[string]interface{}{"status": "none"}
 		}
 	}

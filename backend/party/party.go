@@ -98,19 +98,19 @@ func TrackFromWire(raw map[string]interface{}) *Track {
 
 // PlaybackState tracks playhead, playback mode, anchor timestamps, and queue sequencing.
 type PlaybackState struct {
-	Track         *Track   `json:"track"`
-	Queue         []*Track `json:"-"`
-	QueueIndex    int      `json:"queueIndex"`
-	IsPlaying     bool     `json:"isPlaying"`
-	PositionMs    int64    `json:"positionMs"`
-	AnchorMs      int64    `json:"anchorMs"`
-	Seq           int      `json:"seq"`
-	QueueSeq      int      `json:"queueSeq"`
-	UpdatedBy     *string  `json:"updatedBy"`
-	UpdatedAtMs   int64    `json:"updatedAtMs"`
-	StartedBy     *string  `json:"startedBy"`
-	StartedByName *string  `json:"startedByName"`
-	AutoplayEnabled bool   `json:"autoplayEnabled"`
+	Track           *Track   `json:"track"`
+	Queue           []*Track `json:"-"`
+	QueueIndex      int      `json:"queueIndex"`
+	IsPlaying       bool     `json:"isPlaying"`
+	PositionMs      int64    `json:"positionMs"`
+	AnchorMs        int64    `json:"anchorMs"`
+	Seq             int      `json:"seq"`
+	QueueSeq        int      `json:"queueSeq"`
+	UpdatedBy       *string  `json:"updatedBy"`
+	UpdatedAtMs     int64    `json:"updatedAtMs"`
+	StartedBy       *string  `json:"startedBy"`
+	StartedByName   *string  `json:"startedByName"`
+	AutoplayEnabled bool     `json:"autoplayEnabled"`
 }
 
 func NewPlaybackState() *PlaybackState {
@@ -523,20 +523,20 @@ func (p *PlaybackState) QueueToWire() map[string]interface{} {
 
 // Member represents a joined device.
 type Member struct {
-	MemberId           string  `json:"memberId"`
-	UserId             string  `json:"userId"`
-	DeviceId           string  `json:"-"`
-	DisplayName        string  `json:"displayName"`
-	AvatarUrl          *string `json:"avatarUrl,omitempty"`
-	Token              string  `json:"-"`
-	IsHost             bool    `json:"isHost"`
-	Connected          bool    `json:"connected"`
-	JoinedAtMs         int64   `json:"joinedAtMs"`
-	LastSeenMs         int64   `json:"lastSeenMs"`
-	ControlBudget      float64 `json:"-"`
-	ControlBudgetAtMs  int64   `json:"-"`
-	FrameBudget        float64 `json:"-"`
-	FrameBudgetAtMs    int64   `json:"-"`
+	MemberId          string  `json:"memberId"`
+	UserId            string  `json:"userId"`
+	DeviceId          string  `json:"-"`
+	DisplayName       string  `json:"displayName"`
+	AvatarUrl         *string `json:"avatarUrl,omitempty"`
+	Token             string  `json:"-"`
+	IsHost            bool    `json:"isHost"`
+	Connected         bool    `json:"connected"`
+	JoinedAtMs        int64   `json:"joinedAtMs"`
+	LastSeenMs        int64   `json:"lastSeenMs"`
+	ControlBudget     float64 `json:"-"`
+	ControlBudgetAtMs int64   `json:"-"`
+	FrameBudget       float64 `json:"-"`
+	FrameBudgetAtMs   int64   `json:"-"`
 }
 
 func (m *Member) ToWire() map[string]interface{} {
@@ -574,9 +574,9 @@ type Party struct {
 	// Discoverable rooms are listed by GET /api/parties; the rest are reached
 	// only through their code.
 	Discoverable bool
-	CreatedAtMs     int64
-	TouchedAtMs     int64
-	EmptySinceMs    *int64
+	CreatedAtMs  int64
+	TouchedAtMs  int64
+	EmptySinceMs *int64
 	// OwnerUserId and Permanent are set when a permanent room is created and
 	// never change afterwards, so they may be read without the party lock.
 	OwnerUserId string
@@ -587,7 +587,13 @@ type Party struct {
 	Policy string
 	// Knocks are the knock requests on a permanent room, by userId.
 	Knocks map[string]*Knock
+	// PendingKickTarget/Frame queued under lock, flushed after unlock by main.
+	PendingKickTarget string
+	PendingKickFrame  map[string]interface{}
 }
+
+// BotUserId is fixed bot identity never host.
+const BotUserId = "naz-music"
 
 // Admission policies of a permanent room.
 const (
@@ -630,6 +636,8 @@ type Knock struct {
 	// MemberId is the member the accept created; its token answers the
 	// knocker's status poll.
 	MemberId string
+	// Secret is knockSecret issued to knocker, checked on status poll.
+	Secret string `json:"-"`
 }
 
 // PruneKnocks forgets knocks older than KnockTTLMs.
@@ -692,6 +700,15 @@ func NewPartyWithMaxMembers(code string, maxMembers int) *Party {
 func (p *Party) Lock()   { p.mu.Lock() }
 func (p *Party) Unlock() { p.mu.Unlock() }
 
+// ResetForEnd clears members and playback for permanent endParty reuse.
+func (p *Party) ResetForEnd() {
+	p.Members = make(map[string]*Member)
+	p.Playback = NewPlaybackState()
+	p.Knocks = make(map[string]*Knock)
+	p.refreshEmptiness()
+	p.Touch()
+}
+
 func (p *Party) Touch() {
 	p.TouchedAtMs = clock.NowMs()
 }
@@ -732,7 +749,7 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 			}
 			m.DisplayName = displayName
 			m.AvatarUrl = avatarUrl
-			m.UserId = userId
+			// Freeze UserId on rejoin: never rewrite to different userId.
 			m.LastSeenMs = now
 			p.reclaimHost(m)
 			p.Touch()
@@ -751,7 +768,7 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 		DisplayName:       displayName,
 		AvatarUrl:         avatarUrl,
 		Token:             randomToken(24),
-		IsHost:            len(p.Members) == 0 && !p.Permanent,
+		IsHost:            len(p.Members) == 0 && !p.Permanent && userId != BotUserId,
 		Connected:         false,
 		JoinedAtMs:        now,
 		LastSeenMs:        now,
@@ -771,10 +788,34 @@ func (p *Party) Join(userId, deviceId, displayName string, avatarUrl *string, re
 // listener arriving first does not take it, and the host leaving promotes
 // nobody (see Remove).
 func (p *Party) reclaimHost(m *Member) {
-	if !p.Permanent || m.UserId != p.OwnerUserId || p.Host() != nil {
+	if m.UserId == BotUserId {
 		return
 	}
-	m.IsHost = true
+	if p.Permanent {
+		if m.UserId == p.OwnerUserId {
+			if h := p.Host(); h != nil && h != m {
+				h.IsHost = false
+			}
+			m.IsHost = true
+		}
+		return
+	}
+	// If no non-bot host exists and m is non-bot, promote earliest non-bot member.
+	if p.Host() == nil {
+		// earliest non-bot (including possibly m if it's earliest)
+		var earliest *Member
+		for _, cand := range p.Members {
+			if cand.UserId == BotUserId {
+				continue
+			}
+			if earliest == nil || cand.JoinedAtMs < earliest.JoinedAtMs {
+				earliest = cand
+			}
+		}
+		if earliest != nil {
+			earliest.IsHost = true
+		}
+	}
 }
 
 func (p *Party) SetMaxMembers(member *Member, maxMembers int) error {
@@ -864,9 +905,17 @@ func (p *Party) Remove(memberId string) *Member {
 	}
 	delete(p.Members, memberId)
 	if m.IsHost && len(p.Members) > 0 && !p.Permanent {
+		var earliest *Member
 		for _, next := range p.Members {
-			next.IsHost = true
-			break
+			if next.UserId == BotUserId {
+				continue
+			}
+			if earliest == nil || next.JoinedAtMs < earliest.JoinedAtMs {
+				earliest = next
+			}
+		}
+		if earliest != nil {
+			earliest.IsHost = true
 		}
 	}
 	p.Touch()
@@ -975,6 +1024,7 @@ func (p *Party) ToWire() map[string]interface{} {
 
 	return map[string]interface{}{
 		"code":            p.Code,
+		"permanent":       p.Permanent,
 		"createdAtMs":     p.CreatedAtMs,
 		"maxMembers":      p.MaxMembers,
 		"hostOnlyControl": p.HostOnlyControl,
@@ -990,8 +1040,14 @@ func (p *Party) ToWire() map[string]interface{} {
 
 // PartyStore holds all live parties in process memory.
 type PartyStore struct {
-	mu      sync.RWMutex
-	parties map[string]*Party
+	mu               sync.RWMutex
+	parties          map[string]*Party
+	LastSweepExpired map[string][]string
+	// RegistryCodeOwner, if set, reports whether code is owned in registry.
+	// Set by main to avoid import cycle. Called without store lock? We call
+	// before acquiring store lock in CreateWithCode to respect lock order
+	// registry -> store (brief). So check is done pre-lock.
+	RegistryCodeOwner func(code string) bool
 }
 
 func NewPartyStore() *PartyStore {
@@ -1044,7 +1100,7 @@ func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error
 	for i := 0; i < 12; i++ {
 		code := codes.NewCode()
 		if _, exists := s.parties[code]; !exists {
-		p := NewPartyWithMaxMembers(code, maxMembers)
+			p := NewPartyWithMaxMembers(code, maxMembers)
 			s.parties[code] = p
 			return p, nil
 		}
@@ -1057,8 +1113,11 @@ func (s *PartyStore) CreateWithLimits(maxParties, maxMembers int) (*Party, error
 // listeners are still looking for that code. A code in use is refused.
 func (s *PartyStore) CreateWithCode(maxParties, maxMembers int, want string) (*Party, error) {
 	code := codes.Normalise(want)
-	if len(code) != codes.CodeLength {
+	if !codes.IsValid(code) {
 		return nil, NewPartyError(422, "invalid_code", "That is not a room code.")
+	}
+	if s.RegistryCodeOwner != nil && s.RegistryCodeOwner(code) {
+		return nil, NewPartyError(409, "code_taken", "That room code is in use.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1123,7 +1182,7 @@ func (s *PartyStore) HeldByOther(code, owner string) bool {
 // another member of this room.
 func (p *Party) HandOver(from *Member, to string) bool {
 	next, ok := p.Members[to]
-	if !ok || next == from || !from.IsHost {
+	if !ok || next == from || !from.IsHost || next.UserId == BotUserId {
 		return false
 	}
 	from.IsHost = false
@@ -1192,11 +1251,13 @@ func (s *PartyStore) Sweep(now int64) []*Party {
 	defer s.mu.Unlock()
 
 	var changed []*Party
+	expiredMap := make(map[string][]string)
 	for code, party := range s.parties {
 		party.Lock()
 		gone := party.ExpiredMembers(now)
 		for _, m := range gone {
 			party.Remove(m.MemberId)
+			expiredMap[code] = append(expiredMap[code], m.MemberId)
 		}
 		expired := party.IsExpired(now)
 		party.Unlock()
@@ -1209,6 +1270,7 @@ func (s *PartyStore) Sweep(now int64) []*Party {
 			changed = append(changed, party)
 		}
 	}
+	s.LastSweepExpired = expiredMap
 	return changed
 }
 
