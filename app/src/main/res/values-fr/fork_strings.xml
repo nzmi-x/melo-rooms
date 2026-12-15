@@ -63,4 +63,8 @@
     <string name="together_bot_off">Le bot n’est pas dans ce salon.</string>
     <string name="together_bot_host_only">Seul l’hôte peut démarrer le bot Discord.</string>
     <string name="together_retry">Réessayer</string>
+    <string name="together_tab_play">Lecture</string>
+    <string name="together_tab_queue">File</string>
+    <string name="together_tab_people">Personnes</string>
+    <string name="together_tab_bot">Bot</string>
 </resources>

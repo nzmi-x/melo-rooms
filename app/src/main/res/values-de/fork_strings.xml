@@ -63,4 +63,8 @@
     <string name="together_bot_off">Der Bot ist nicht in diesem Raum.</string>
     <string name="together_bot_host_only">Nur der Host kann den Discord-Bot starten.</string>
     <string name="together_retry">Wiederholen</string>
+    <string name="together_tab_play">Spielen</string>
+    <string name="together_tab_queue">Warteschlange</string>
+    <string name="together_tab_people">Personen</string>
+    <string name="together_tab_bot">Bot</string>
 </resources>

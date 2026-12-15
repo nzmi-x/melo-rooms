@@ -63,4 +63,8 @@
     <string name="together_bot_off">El bot no está en esta sala.</string>
     <string name="together_bot_host_only">Solo el anfitrión puede iniciar el bot de Discord.</string>
     <string name="together_retry">Reintentar</string>
+    <string name="together_tab_play">Reproducir</string>
+    <string name="together_tab_queue">Cola</string>
+    <string name="together_tab_people">Personas</string>
+    <string name="together_tab_bot">Bot</string>
 </resources>

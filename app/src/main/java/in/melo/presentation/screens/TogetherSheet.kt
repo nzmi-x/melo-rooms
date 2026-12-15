@@ -183,6 +183,7 @@ private fun StartPage(room: Together.State) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var nickname by rememberSaveable { mutableStateOf(Together.nickname()) }
+    var lobbyTab by rememberSaveable { mutableStateOf("room") }
     var code by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf(Together.server()) }
     var showServer by rememberSaveable { mutableStateOf(Together.server().isBlank()) }
@@ -235,11 +236,16 @@ private fun StartPage(room: Together.State) {
         if (nickname.isNotBlank()) Together.refreshMyRoom()
     }
 
-    // This install's permanent room, and everyone else's.
-    PermanentRooms(room, inOwnRoom = false)
+    // This install's permanent room, and everyone else's. One thing per tab, no long scroll.
+    Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
+        PolicyChoice(stringResource(R.string.together_my_room), selected = lobbyTab == "room", enabled = true, modifier = Modifier.weight(1f)) { lobbyTab = "room" }
+        PolicyChoice(stringResource(R.string.together_friends), selected = lobbyTab == "friends", enabled = true, modifier = Modifier.weight(1f)) { lobbyTab = "friends" }
+        PolicyChoice(stringResource(R.string.together_join), selected = lobbyTab == "join", enabled = true, modifier = Modifier.weight(1f)) { lobbyTab = "join" }
+    }
+    PermanentRooms(room, inOwnRoom = false, showRoom = lobbyTab == "room", showFriends = lobbyTab == "friends")
 
     // Join one.
-    Section(stringResource(R.string.together_join_title), subtitle = stringResource(R.string.together_join_note)) {
+    if (lobbyTab == "join") Section(stringResource(R.string.together_join_title), subtitle = stringResource(R.string.together_join_note)) {
         MeloTextField(
             value = code, onValueChange = { code = it.take(400) }, singleLine = true,
             placeholder = { Text(stringResource(R.string.together_code_hint)) },
@@ -257,7 +263,7 @@ private fun StartPage(room: Together.State) {
         )
     }
 
-    if (rooms.isNotEmpty()) {
+    if (lobbyTab == "join" && rooms.isNotEmpty()) {
         Section(stringResource(R.string.together_open_rooms)) {
             MeloGroupedList {
                 rooms.forEach { listing ->
@@ -396,11 +402,23 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
     // Solo host: nothing is mirrored to the server, so the room state below is stale by design;
     // the sheet says so and shows this phone's own player instead.
     val solo = room.isHost && room.members.size <= 1
+    var roomTab by rememberSaveable { mutableStateOf("play") }
+    val knocks by Together.pendingKnocks.collectAsState()
 
     Hero(title = room.name.ifBlank { stringResource(R.string.together_title) }, subtitle = statusLine(room))
     if (solo) {
         Text(stringResource(R.string.together_solo_note),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondaryLabel)
+    }
+
+    // One thing per tab: the room used to be one long scroll past everything.
+    val peopleLabel = stringResource(R.string.together_tab_people) +
+        if (knocks.isNotEmpty()) " (${knocks.size})" else ""
+    Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
+        PolicyChoice(stringResource(R.string.together_tab_play), selected = roomTab == "play", enabled = true, modifier = Modifier.weight(1f)) { roomTab = "play" }
+        PolicyChoice(stringResource(R.string.together_tab_queue), selected = roomTab == "queue", enabled = true, modifier = Modifier.weight(1f)) { roomTab = "queue" }
+        PolicyChoice(peopleLabel, selected = roomTab == "people", enabled = true, modifier = Modifier.weight(1f)) { roomTab = "people" }
+        PolicyChoice(stringResource(R.string.together_tab_bot), selected = roomTab == "bot", enabled = true, modifier = Modifier.weight(1f)) { roomTab = "bot" }
     }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space3)) {
@@ -419,8 +437,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
     }
 
     // Somebody at the door of the room this device hosts. Listeners get the frame too, but cannot answer it.
-    val knocks by Together.pendingKnocks.collectAsState()
-    if (room.isHost && knocks.isNotEmpty()) {
+    if (roomTab == "people" && room.isHost && knocks.isNotEmpty()) {
         Section(stringResource(R.string.together_knocks)) {
             knocks.forEach { knock ->
                 Row(
@@ -449,6 +466,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    if (roomTab == "play") {
     // Bring people in: a link anywhere, a tap in the room, a code on a camera.
     Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
         ActionPill(MeloIcons.Share, stringResource(R.string.together_share_link), Modifier.weight(1f)) {
@@ -470,7 +488,9 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         modifier = Modifier.clip(MeloLayout.PillShape).clickable { showQr = !showQr }.padding(MeloLayout.Space2),
     )
     if (showQr) QrCode(webLink)
+    }
 
+    if (roomTab == "play") {
     // Solo, the server's playback is stale by design: show this phone's own current song.
     val localNow = if (solo) localRoomTrack(model) else null
     (localNow ?: room.playback.track)?.let { track ->
@@ -479,6 +499,8 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    }
+    if (roomTab == "people") {
     val listenerCount = room.members.count { !it.isHost }
     Section(if (solo) stringResource(R.string.together_just_you)
         else context.resources.getQuantityString(R.plurals.together_listeners, listenerCount, listenerCount)) {
@@ -532,6 +554,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    }
     val at = `in`.melo.together.roomQueueIndexOf(room.queue, room.playback, room.playback.track?.videoId)
     val upNext = when {
         solo -> {
@@ -543,7 +566,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         at >= 0 -> room.queue.items.drop(at + 1)
         else -> room.queue.items
     }
-    Section(stringResource(R.string.together_up_next), subtitle = stringResource(
+    if (roomTab == "queue") Section(stringResource(R.string.together_up_next), subtitle = stringResource(
         when { room.isHost -> R.string.together_queue_host_note; room.guestsCanQueue -> R.string.together_queue_guest_note; else -> R.string.together_queue_closed_note },
     )) {
         if (upNext.isEmpty()) {
@@ -560,8 +583,9 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
     }
 
     // The owner hosting its own permanent room manages who may come in, and invites friends while it is private.
-    if (room.isHost && (mine?.code == code || room.permanent)) PermanentRooms(room, inOwnRoom = true)
+    if (roomTab == "people" && room.isHost && (mine?.code == code || room.permanent)) PermanentRooms(room, inOwnRoom = true)
 
+    if (roomTab == "bot") {
     // Silences this phone only: the room, the others in it and the system volume carry on as they are.
     val mutedHere by TogetherMute.muted.collectAsState()
     MeloGroupedList {
@@ -570,10 +594,11 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    }
     // The room's Discord bot, reached directly over its control API (so Start works before the bot is in the
     // party). Off when this build has no BOT_CONTROL_URL/BOT_CONTROL_TOKEN, and for anyone but the host (the API
     // has no idea who is host, so the sheet keeps the section note true). A refusal shows under the controls.
-    if (Together.botControlConfigured) {
+    if (roomTab == "bot" && Together.botControlConfigured) {
     Section(stringResource(R.string.together_bot_section), subtitle = stringResource(if (room.isHost) R.string.together_bot_section_note else R.string.together_bot_host_only)) {
         if (!room.isHost) {
             Text(stringResource(R.string.together_bot_host_only),
@@ -646,7 +671,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
     }
     }
 
-    if (room.isHost) {
+    if (roomTab == "bot" && room.isHost) {
         MeloGroupedList {
             ToggleRow(stringResource(R.string.together_guests_queue), stringResource(R.string.together_guests_queue_note), room.guestsCanQueue) {
                 Together.setGuestsCanQueue(it)
@@ -657,7 +682,7 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
     }
 
     val others = room.members.filter { it.memberId != room.you?.memberId }
-    if (room.isHost && others.isNotEmpty()) {
+    if (roomTab == "people" && room.isHost && others.isNotEmpty()) {
         if (choosingHeir) {
             Section(stringResource(R.string.together_choose_heir), subtitle = stringResource(R.string.together_choose_heir_note)) {
                 MeloGroupedList {
@@ -755,7 +780,7 @@ private fun moveInHostQueue(model: MeloModel, id: String, by: Int) {
  * would leave it.
  */
 @Composable
-private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
+private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean, showRoom: Boolean = true, showFriends: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mine by Together.myRoom.collectAsState()
@@ -782,7 +807,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
     fun failed(it: Throwable) { error = it.message ?: context.getString(R.string.together_unreachable) }
 
     // Manager even when mine is null yet (registration pending): refresh above fills it on LIVE.
-    if (inOwnRoom && room.isHost && room.permanent && mine == null) {
+    if (inOwnRoom && room.isHost && room.permanent && mine == null && showRoom) {
         Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
             Text(stringResource(R.string.together_unreachable), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondaryLabel)
@@ -790,7 +815,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
     }
 
     // No room yet (registration in flight or failed): say so instead of omitting the section.
-    if (mine == null && !inOwnRoom) {
+    if (mine == null && !inOwnRoom && showRoom) {
         Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
             if (!loaded) {
                 Text(stringResource(R.string.together_room_setting_up), style = MaterialTheme.typography.bodyMedium,
@@ -802,7 +827,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
     }
 
     mine?.let { my ->
-        Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
+        if (showRoom) Section(stringResource(R.string.together_my_room), subtitle = stringResource(R.string.together_my_room_note)) {
             if (!inOwnRoom) {
                 MeloButton(stringResource(R.string.together_enter_my_room), style = MeloButtonStyle.Tonal,
                     enabled = !busy, modifier = Modifier.fillMaxWidth(),
@@ -845,7 +870,7 @@ private fun PermanentRooms(room: Together.State, inOwnRoom: Boolean) {
         }
     }
 
-    Section(stringResource(R.string.together_friends)) {
+    if (showFriends) Section(stringResource(R.string.together_friends)) {
         Text(
             stringResource(R.string.together_friends_refresh),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,

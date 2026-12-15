@@ -63,4 +63,8 @@
     <string name="together_on_server">Em %s</string>
     <string name="together_room_setting_up">Preparando sua sala…</string>
     <string name="together_retry">Tentar novamente</string>
+    <string name="together_tab_play">Tocar</string>
+    <string name="together_tab_queue">Fila</string>
+    <string name="together_tab_people">Pessoas</string>
+    <string name="together_tab_bot">Bot</string>
 </resources>
