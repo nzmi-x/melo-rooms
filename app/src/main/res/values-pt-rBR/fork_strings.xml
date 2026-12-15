@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fork additions: the lossless origin, warming, and the Together room mute. -->
+<!-- Fork additions: the lossless origin, warming, the Together room mute, and the room's Discord bot controls. -->
 <resources>
     <string name="lossless_no_addon">Nenhum add-on sem perdas configurado: a cópia do YouTube Music é usada</string>
     <string name="addons_origin_note">Origem sem perdas auto-hospedada</string>
@@ -12,4 +12,12 @@
     <string name="warm_status_unavailable">A origem não informou o status</string>
     <string name="together_mute_phone">Silenciar este celular</string>
     <string name="together_mute_phone_note">Silencia só este celular. A sala continua tocando e sincronizada.</string>
+    <string name="together_bot_section">Bot do Discord</string>
+    <string name="together_bot_section_note">Toca a sala no canal de voz do Discord. Só o anfitrião pode controlá-lo.</string>
+    <string name="together_bot_start">Iniciar bot</string>
+    <string name="together_bot_stop">Parar bot</string>
+    <string name="together_bot_volume">Volume do bot</string>
+    <string name="together_bot_volume_value">%1$d%%</string>
+    <string name="together_bot_mute">Silenciar bot</string>
+    <string name="together_bot_mute_note">Silencia o bot no Discord. A sala continua tocando.</string>
 </resources>

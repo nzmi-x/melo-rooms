@@ -371,9 +371,13 @@ object Together {
         scope.launch { delay(END_GRACE_MS); membershipMutex.withLock { if (mutableState.value.inRoom) leaveQuietly() } }
     }
 
-    private fun control(action: String, body: JsonObjectBuilder.() -> Unit) = send(buildJsonObject {
-        put("type", "control"); put("action", action); body()
-    })
+    /** The room's Discord bot. The host only; the server says so to anyone else. */
+    fun botStart() = send(botStartFrame())
+    fun botStop() = send(botStopFrame())
+    fun botVolume(percent: Int) = send(botVolumeFrame(percent))
+    fun botMute(muted: Boolean) = send(botMuteFrame(muted))
+
+    private fun control(action: String, body: JsonObjectBuilder.() -> Unit) = send(controlFrame(action, body))
 
     private fun send(frame: JsonObject) {
         val live = session ?: return
@@ -662,3 +666,17 @@ object Together {
     /** A room outlives a process for at most this long; the server ends every room after 12 hours. */
     private const val RESTORE_WINDOW_MS = 12L * 60 * 60 * 1000
 }
+
+/** A control frame as the server reads it: `{"type":"control","action":action, ...body}`. */
+internal fun controlFrame(action: String, body: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
+    put("type", "control"); put("action", action); body()
+}
+
+private fun botFrame(botAction: String, body: JsonObjectBuilder.() -> Unit = {}): JsonObject =
+    controlFrame("bot") { put("botAction", botAction); body() }
+
+internal fun botStartFrame(): JsonObject = botFrame("start")
+internal fun botStopFrame(): JsonObject = botFrame("stop")
+/** The bot's volume, held to the server's 0..100. */
+internal fun botVolumeFrame(percent: Int): JsonObject = botFrame("volume") { put("percent", percent.coerceIn(0, 100)) }
+internal fun botMuteFrame(muted: Boolean): JsonObject = botFrame("mute") { put("muted", muted) }

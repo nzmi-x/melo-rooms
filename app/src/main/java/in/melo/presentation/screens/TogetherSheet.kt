@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,7 @@ import `in`.melo.together.artwork
 import `in`.melo.together.TogetherInvite
 import `in`.melo.together.TogetherMute
 import `in`.melo.together.TogetherNfc
+import `in`.melo.ui.glass.MeloSlider
 import `in`.melo.ui.glass.MeloSwitch
 import `in`.melo.ui.theme.MeloLayout
 import `in`.melo.ui.theme.controlFill
@@ -96,6 +98,7 @@ import `in`.melo.ui.theme.secondaryLabel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Opens and closes the Together sheet from anywhere: a top bar, the player, a link. */
 object TogetherUi {
@@ -489,6 +492,41 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
         }
     }
 
+    // The room's Discord bot. Shown to everyone in the room; the server takes these from the host only and
+    // answers anyone else with an error, which the sheet's notice already shows.
+    Section(stringResource(R.string.together_bot_section), subtitle = stringResource(R.string.together_bot_section_note)) {
+        var botVolume by remember { mutableIntStateOf(BOT_DEFAULT_VOLUME) }
+        var botMuted by remember { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(MeloLayout.Space2)) {
+            MeloButton(stringResource(R.string.together_bot_start), style = MeloButtonStyle.Tonal, modifier = Modifier.weight(1f),
+                onClick = { Together.botStart() })
+            MeloButton(stringResource(R.string.together_bot_stop), style = MeloButtonStyle.Tonal, modifier = Modifier.weight(1f),
+                onClick = { Together.botStop() })
+        }
+        MeloGroupedList {
+            Column(Modifier.fillMaxWidth().padding(horizontal = MeloLayout.Space4, vertical = MeloLayout.Space3)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.together_bot_volume), style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.label, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.together_bot_volume_value, botVolume), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondaryLabel)
+                }
+                // One frame when the finger lifts, not one per pixel of drag.
+                MeloSlider(
+                    value = botVolume.toFloat(),
+                    onValueChange = { botVolume = it.roundToInt().coerceIn(0, 100) },
+                    valueRange = 0f..100f,
+                    onValueChangeFinished = { Together.botVolume(botVolume) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            ToggleRow(stringResource(R.string.together_bot_mute), stringResource(R.string.together_bot_mute_note), botMuted) {
+                botMuted = it
+                Together.botMute(it)
+            }
+        }
+    }
+
     if (room.isHost) {
         MeloGroupedList {
             ToggleRow(stringResource(R.string.together_guests_queue), stringResource(R.string.together_guests_queue_note), room.guestsCanQueue) {
@@ -537,6 +575,9 @@ private fun RoomPage(model: MeloModel, room: Together.State) {
             onClick = { scope.launch { Together.leave() } })
     }
 }
+
+/** Where the bot's volume slider starts: the bot's own default. */
+private const val BOT_DEFAULT_VOLUME = 80
 
 @Composable
 private fun statusLine(room: Together.State): String {
