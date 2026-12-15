@@ -1010,6 +1010,23 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 			p.Lock()
 			return
 		}
+		if action == protocol.ActionBot {
+			if !member.IsHost {
+				_ = sc.WriteJSON(map[string]interface{}{
+					"type": protocol.FrameError, "error": "host_only", "message": "Only the host can command the bot.",
+				})
+				return
+			}
+			cmd, msg := botCommandFrame(frame)
+			if cmd == nil {
+				_ = sc.WriteJSON(map[string]interface{}{
+					"type": protocol.FrameError, "error": "bad_bot_command", "message": msg,
+				})
+				return
+			}
+			hubInst.Broadcast(p.Code, cmd, "")
+			return
+		}
 		success, errCode, errMsg := applyControl(p, member, action, frame)
 		if success {
 			p.Touch()
@@ -1034,6 +1051,32 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 			})
 		}
 	}
+}
+
+// botCommandFrame validates an ActionBot control frame and builds the botcmd
+// frame to relay. On a bad command it returns nil and a message for the sender.
+func botCommandFrame(frame map[string]interface{}) (map[string]interface{}, string) {
+	botAction, _ := frame["botAction"].(string)
+	out := map[string]interface{}{"type": protocol.FrameBotCmd, "botAction": botAction}
+	switch botAction {
+	case protocol.BotStart, protocol.BotStop:
+	case protocol.BotVolume:
+		// JSON numbers arrive as float64; only whole numbers in range pass.
+		n, ok := frame["percent"].(float64)
+		if !ok || n < 0 || n > 100 || n != float64(int(n)) {
+			return nil, "volume needs a whole-number percent from 0 to 100."
+		}
+		out["percent"] = int(n)
+	case protocol.BotMute:
+		muted, ok := frame["muted"].(bool)
+		if !ok {
+			return nil, "mute needs a true or false muted field."
+		}
+		out["muted"] = muted
+	default:
+		return nil, "botAction must be start, stop, volume or mute."
+	}
+	return out, ""
 }
 
 func applyControl(p *party.Party, member *party.Member, action string, frame map[string]interface{}) (bool, string, string) {

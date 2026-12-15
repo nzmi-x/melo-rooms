@@ -15,6 +15,9 @@ const (
 	FrameError   = "error"
 	FrameBye     = "bye"
 	FrameActivity = "activity"
+	// FrameBotCmd relays a host's bot command to every member; the bot member
+	// acts on it, everyone else ignores it.
+	FrameBotCmd = "botcmd"
 )
 
 // Client -> Server frame types
@@ -48,6 +51,18 @@ const (
 	ActionSetHost = "setHost"
 	// ActionEnd closes the room for everyone. Host only.
 	ActionEnd = "end"
+	// ActionBot is a host-only command for the party's bot member. It is relayed
+	// as a FrameBotCmd and never touches party state, so it is deliberately not
+	// in ControlActions.
+	ActionBot = "bot"
+)
+
+// Bot commands carried in an ActionBot control frame's botAction field.
+const (
+	BotStart  = "start"
+	BotStop   = "stop"
+	BotVolume = "volume"
+	BotMute   = "mute"
 )
 
 // ControlActions are the actions a party's HostOnlyControl setting restricts to
