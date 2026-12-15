@@ -182,18 +182,12 @@ private fun StartPage(room: Together.State) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var nickname by rememberSaveable { mutableStateOf(Together.nickname()) }
-    var roomName by rememberSaveable { mutableStateOf("") }
-    var discoverable by rememberSaveable { mutableStateOf(false) }
-    var guestsQueue by rememberSaveable { mutableStateOf(true) }
-    var size by rememberSaveable { mutableStateOf(Together.DEFAULT_SIZE) }
     var code by rememberSaveable { mutableStateOf("") }
     var server by rememberSaveable { mutableStateOf(Together.server()) }
     var showServer by rememberSaveable { mutableStateOf(Together.server().isBlank()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val rooms = remember { mutableStateListOf<RoomListing>() }
-    val displayName = nickname.ifBlank { Together.displayName() }
-    val defaultRoomName = stringResource(R.string.together_default_room_name, displayName)
 
     suspend fun refreshRooms() {
         Together.discoverable().onSuccess { rooms.clear(); rooms.addAll(it) }
@@ -205,38 +199,6 @@ private fun StartPage(room: Together.State) {
 
     // This install's permanent room, and everyone else's.
     PermanentRooms(room, inOwnRoom = false)
-
-    // Start a room.
-    Section(stringResource(R.string.together_start_title)) {
-        MeloTextField(
-            value = roomName, onValueChange = { roomName = it.take(Together.MAX_ROOM_NAME) },
-            singleLine = true, placeholder = { Text(defaultRoomName) },
-            label = { Text(stringResource(R.string.together_room_name)) },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        MeloGroupedList {
-            ToggleRow(stringResource(R.string.together_discoverable), stringResource(R.string.together_discoverable_note), discoverable) { discoverable = it }
-            ToggleRow(stringResource(R.string.together_guests_queue), stringResource(R.string.together_guests_queue_note), guestsQueue) { guestsQueue = it }
-            SizeRow(size, Together.MIN_SIZE) { size = it }
-        }
-        MeloButton(
-            text = stringResource(R.string.together_start),
-            icon = null,
-            leadingContent = { Icon(meloPainter(R.drawable.rounded_group_24), null, Modifier.size(MeloLayout.IconMedium)) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                busy = true; error = null
-                Together.setNickname(nickname)
-                scope.launch {
-                    Together.create(roomName.ifBlank { defaultRoomName }, discoverable, guestsQueue, size)
-                        .onFailure { error = it.message ?: context.getString(R.string.together_unreachable) }
-                    busy = false
-                }
-            },
-        )
-    }
 
     // Join one.
     Section(stringResource(R.string.together_join_title), subtitle = stringResource(R.string.together_join_note)) {
