@@ -235,11 +235,30 @@ object Together {
     /** The name the others see; blank falls back to the account's name, then the device's. */
     fun nickname(): String = prefs.getString(KEY_NICKNAME, null).orEmpty()
 
-    fun setNickname(value: String) = prefs.edit { putString(KEY_NICKNAME, value.trim().take(MAX_NAME)) }
+    fun setNickname(value: String) {
+        prefs.edit { putString(KEY_NICKNAME, value.trim().take(MAX_NAME)) }
+        if (value.isNotBlank()) scheduleNameRefresh()
+    }
 
     /** The account's own name and picture, offered to the room when no nickname is set. */
     fun setProfile(displayName: String?, avatarUrl: String?) {
         profile = displayName?.trim()?.takeIf(String::isNotEmpty) to avatarUrl?.takeIf { it.startsWith("https://") }
+        // The profile often lands after the init-time registration already sent the device model:
+        // push the real name to the roster instead of leaving the model there all session.
+        if (nickname().isBlank() && !displayName.isNullOrBlank()) scheduleNameRefresh()
+    }
+
+    /** What the roster was last told this install is called; null until a register lands. */
+    @Volatile private var lastRegisteredName: String? = null
+    private var nameRefreshJob: Job? = null
+
+    /** Re-register (debounced) when the effective display name moved away from what the server holds. */
+    private fun scheduleNameRefresh() {
+        nameRefreshJob?.cancel()
+        nameRefreshJob = scope.launch {
+            delay(NAME_REFRESH_DEBOUNCE_MS)
+            if (displayName() != lastRegisteredName && server().isNotBlank()) register()
+        }
     }
 
     /** No name of their own yet: the others would see the phone's model. */
@@ -431,11 +450,13 @@ object Together {
      */
     suspend fun register(notify: Boolean = false): Result<MyRoom> = runCatching {
         val server = server().ifBlank { throw TogetherException("no_server", "Set a Together server first.") }
+        val nameUsed = displayName()
         val (status, body) = call(registerRequest(server, request(), storedUserSecret(server)))
         parseMyRoom(status, body).also {
             if (it.secret.isNotBlank()) storeUserSecret(server, it.secret)
             mutableMyRoom.value = it
             registerFailed = false
+            lastRegisteredName = nameUsed
         }
     }.onFailure {
         if (it is CancellationException) throw it
@@ -1088,6 +1109,7 @@ object Together {
     private const val KEY_KNOCK_SECRET = "knock_secret"
     private const val KEY_KNOCK_CODE = "knock_code"
     private const val KNOCK_POLL_MS = 3_000L
+    private const val NAME_REFRESH_DEBOUNCE_MS = 800L
     private const val MAX_NAME = 40
     const val MAX_ROOM_NAME = 48
     /** How many phones a room holds: the server's own bounds, and its default. */
