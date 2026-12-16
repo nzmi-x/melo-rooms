@@ -130,6 +130,9 @@ internal class LocalCastServer(context: Context, private val allowedPeer: InetAd
         peer == allowedPeer || (peer is Inet4Address && (peer.isSiteLocalAddress || peer.isLinkLocalAddress))
 
     private fun serve(socket: Socket) {
+        // A receiver that stops reading must not pin this thread (and a phone-side stall must not
+        // block the write forever): drop the connection instead, the receiver reconnects by range.
+        runCatching { socket.soTimeout = 30_000 }
         if (!allowed(socket.inetAddress)) return
         val input = socket.getInputStream().bufferedReader()
         val request = input.readLine()?.split(' ') ?: return
@@ -176,11 +179,19 @@ internal class LocalCastServer(context: Context, private val allowedPeer: InetAd
         if (info == null) { respond(output, "502 Bad Gateway", "Content-Length: 0\r\n"); return }
         if (info.length > 0 && rangeStart >= info.length) { respond(output, "416 Range Not Satisfiable", "Content-Length: 0\r\n"); return }
         if (head) { respond(output, status(rangeStart), headers(info.type, info.length, rangeStart)); return }
-        val source = youtube.createDataSource()
-        try {
-            source.open(spec(entry, rangeStart))
-        } catch (e: IOException) {
-            runCatching { source.close() }
+        var source = youtube.createDataSource()
+        var opened = false
+        for (attempt in 0..1) {
+            try {
+                source.open(spec(entry, rangeStart))
+                opened = true
+                break
+            } catch (e: IOException) {
+                runCatching { source.close() }
+                if (attempt == 0) source = youtube.createDataSource()  // one fresh try: CDN cuts are usually per-connection
+            }
+        }
+        if (!opened) {
             respond(output, "502 Bad Gateway", "Content-Length: 0\r\n")
             return
         }
@@ -240,11 +251,11 @@ internal class LocalCastServer(context: Context, private val allowedPeer: InetAd
 
     /** The phone serves the audio while the receiver plays it, screen off or not. */
     @Suppress("DEPRECATION")
-    @Synchronized private fun keepAwake() {
+    @Synchronized internal fun keepAwake() {
         if (wakeLock == null) {
             wakeLock = app.getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "melo:cast-server")
-                ?.apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+                ?.apply { setReferenceCounted(false); acquire() }
         }
         if (wifiLock == null) {
             wifiLock = app.getSystemService(WifiManager::class.java)

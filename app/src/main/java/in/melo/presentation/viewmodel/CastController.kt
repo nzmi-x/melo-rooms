@@ -219,6 +219,8 @@ class CastController private constructor(
     private var toppingUp = false
     /** Tracks whose add-on copy the receiver could not play: they are sent from YouTube Music instead. */
     private val youTubeOnly = HashSet<String>()
+    /** Consecutive receiver errors per track this session; drives the retry ladder in [onStatus]. */
+    private val failures = HashMap<String, Int>()
     /**
      * The receiver's queue as this phone built it, in order. Kept here because the queue items in
      * the receiver's status are not always filled in, which left nothing queued after the first track.
@@ -281,10 +283,12 @@ class CastController private constructor(
         if (address == null) { toast(context.getString(R.string.cast_no_network)); return }
         server?.close()
         server = runCatching { LocalCastServer(context, device.inetAddress, address) }.getOrNull() ?: return
+        server?.keepAwake()  // from the first minute, not the first YouTube track: screen-off doze must not starve the session
         val remote = castSession.remoteMediaClient ?: return
         remote.registerCallback(mediaCallback)
         remote.addProgressListener(progress, 1000L)
         youTubeOnly.clear()
+        failures.clear()
         mutableRemoteActive.value = true
         val state = model.player.state.value
         model.player.pause()
@@ -310,6 +314,7 @@ class CastController private constructor(
     }
 
     private fun end() {
+        Log.i(TAG, "cast session ended")
         follow?.cancel(); follow = null
         val last = mutableRemote.value
         session?.remoteMediaClient?.run {
@@ -443,15 +448,35 @@ class CastController private constructor(
             lastLogged = line
             Log.i(TAG, "$line at ${remote.approximateStreamPosition}ms of ${remote.streamDuration}ms")
         }
-        // The receiver could not play an add-on copy (a sample rate it cannot decode, say): YouTube Music then.
+        // The receiver could not play a track. Ladder: add-on copy -> YouTube Music from the top ->
+        // resume the phone-served stream where it died -> skip on. Never sit idle-erroring forever:
+        // that reads to the human as "the cast disconnected".
         if (status.playerState == MediaStatus.PLAYER_STATE_IDLE && status.idleReason == MediaStatus.IDLE_REASON_ERROR) {
             val failed = status.mediaInfo?.customData?.optString(KEY_MEDIA_ID)?.ifEmpty { null } ?: targetId
-            val track = known[failed] ?: phoneQueue().firstOrNull { it.id == failed }
-            if (track != null && youTubeOnly.add(track.id)) {
-                // It failed as it started: retry where it was asked to start, not from the top.
-                val at = START_MS
-                Log.w(TAG, "receiver could not play ${track.id}; sending YouTube Music's copy at ${at}ms")
-                load(track, at)
+            val track = failed?.let { id -> known[id] ?: phoneQueue().firstOrNull { it.id == id } }
+            if (track != null) {
+                val n = (failures[track.id] ?: 0) + 1
+                failures[track.id] = n
+                when (n) {
+                    1 -> {
+                        youTubeOnly.add(track.id)
+                        Log.w(TAG, "receiver could not play ${track.id}; sending YouTube Music's copy")
+                        load(track, START_MS)
+                    }
+                    2 -> {
+                        val at = remote.approximateStreamPosition.coerceAtLeast(0)
+                        Log.w(TAG, "stream for ${track.id} died at ${at}ms; resuming there")
+                        load(track, at)
+                    }
+                    else -> {
+                        Log.w(TAG, "track ${track.id} failed $n times; skipping")
+                        toast(context.getString(R.string.cast_track_failed))
+                        tracksAfter(track.id, 1).firstOrNull()?.let { next ->
+                            load(next, 0L)
+                            followOnPhone(next.id)
+                        }
+                    }
+                }
             }
             return
         }
@@ -467,6 +492,8 @@ class CastController private constructor(
             }
             return
         }
+        // Playing again earns the track its retries back.
+        if (playingId != null && status.playerState != MediaStatus.PLAYER_STATE_IDLE) failures.remove(playingId)
         if (loading || playingId == null || playingId == targetId) return
         // The receiver moved on by itself: the phone follows, quietly.
         targetId = playingId
