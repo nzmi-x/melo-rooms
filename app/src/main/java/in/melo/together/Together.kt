@@ -248,6 +248,14 @@ object Together {
         if (nickname().isBlank() && !displayName.isNullOrBlank()) scheduleNameRefresh()
     }
 
+    /** The signed-in YouTube account's name/picture: name source after Spotify, before the device model. */
+    @Volatile private var youTubeProfile: Pair<String?, String?> = null to null
+
+    fun setYouTubeProfile(name: String?, photoUrl: String?) {
+        youTubeProfile = name?.trim()?.takeIf(String::isNotEmpty) to photoUrl?.takeIf { it.startsWith("https://") }
+        if (nickname().isBlank() && profile.first == null && !name.isNullOrBlank()) scheduleNameRefresh()
+    }
+
     /** What the roster was last told this install is called; null until a register lands. */
     @Volatile private var lastRegisteredName: String? = null
     private var nameRefreshJob: Job? = null
@@ -262,9 +270,11 @@ object Together {
     }
 
     /** No name of their own yet: the others would see the phone's model. */
-    fun needsName(): Boolean = nickname().isBlank() && profile.first == null
+    fun needsName(): Boolean = nickname().isBlank() && profile.first == null && youTubeProfile.first == null
 
-    fun displayName(): String = nickname().ifBlank { profile.first ?: Build.MODEL.orEmpty().ifBlank { "Melo" } }.take(MAX_NAME)
+    fun displayName(): String = nickname().ifBlank {
+        profile.first ?: youTubeProfile.first ?: Build.MODEL.orEmpty().ifBlank { "Melo" }
+    }.take(MAX_NAME)
 
     // ----------------------------------------------------------------------------- membership --
 
@@ -405,7 +415,7 @@ object Together {
         if (!(current.isHost && reason == EndReason.ENDED)) mutableEnded.tryEmit(reason)
     }
 
-    private fun request() = JoinRequest(userId = deviceId(), deviceId = deviceId(), displayName = displayName(), avatarUrl = profile.second)
+    private fun request() = JoinRequest(userId = deviceId(), deviceId = deviceId(), displayName = displayName(), avatarUrl = profile.second ?: youTubeProfile.second)
 
     private fun deviceId(): String = prefs.getString(KEY_DEVICE, null) ?: UUID.randomUUID().toString().also { id ->
         prefs.edit { putString(KEY_DEVICE, id) }

@@ -855,6 +855,9 @@ class MeloModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             spotifyAccountProfile.collect { profile -> `in`.melo.together.Together.setProfile(profile?.displayName, profile?.imageUrl) }
         }
+        viewModelScope.launch {
+            youTubeAccount.collect { account -> `in`.melo.together.Together.setYouTubeProfile(account?.name, account?.photoUrl) }
+        }
         if (mutableGuest.value) installLibrary(emptyLibrary(), false)
         `in`.melo.data.addons.AddonResolver.init(app)
         viewModelScope.launch {
